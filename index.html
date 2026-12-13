@@ -428,31 +428,59 @@ var sharedState = {};        /* bank name -> "loading" | "ready" | "failed" (ini
 var sharedDraft = { bank:null, num:null, text:"" };
 var sharedCbSeq = 0;
 
-/* Apps Script has no CORS headers, so read via JSONP (script tag) instead of fetch. */
-function jsonpShared(url){
+/* Apps Script has no CORS headers, so read via JSONP (script tag) instead of fetch.
+   Callback name is plain alphanumeric starting with a letter: the API only
+   wraps the response in JSONP for names it accepts, and a name it rejects
+   comes back as bare JSON, which a script tag cannot use. Each attempt gets
+   a fresh unique name plus a cache-busting parameter, a 30s timeout (Apps
+   Script cold starts on mobile networks can be slow), and one automatic
+   retry before giving up. */
+function jsonpSharedOnce(url){
   return new Promise(function(resolve, reject){
-    var cb = "__sharedNotesCb" + (++sharedCbSeq) + "_" + Date.now();
+    var cb = "sharedNotesCb" + (++sharedCbSeq) + Date.now() +
+      Math.floor(Math.random()*1000000);
     var script = document.createElement("script");
-    var timer = setTimeout(function(){ cleanup(); reject(new Error("timeout")); }, 20000);
+    var settled = false;
+    var timer = setTimeout(function(){ finish(new Error("timeout")); }, 30000);
     function cleanup(){
       clearTimeout(timer);
       try{ delete window[cb]; }catch(e){ window[cb] = undefined; }
       if(script.parentNode) script.parentNode.removeChild(script);
     }
-    window[cb] = function(data){ cleanup(); resolve(data); };
-    script.onerror = function(){ cleanup(); reject(new Error("load error")); };
-    script.src = url + (url.indexOf("?")>=0 ? "&" : "?") + "callback=" + cb;
+    function finish(err, data){
+      if(settled) return;
+      settled = true; cleanup();
+      if(err) reject(err); else resolve(data);
+    }
+    window[cb] = function(data){ finish(null, data); };
+    script.onerror = function(){ finish(new Error("load error")); };
+    /* The callback runs while the script executes, before onload. If onload
+       fires and nothing settled, the response was not JSONP — fail fast so
+       the retry can run instead of waiting out the timeout. */
+    script.onload = function(){
+      setTimeout(function(){ finish(new Error("not jsonp")); }, 50);
+    };
+    script.src = url + (url.indexOf("?")>=0 ? "&" : "?") +
+      "callback=" + cb + "&_=" + Date.now();
     document.head.appendChild(script);
+  });
+}
+function jsonpShared(url){
+  return jsonpSharedOnce(url).catch(function(){
+    return new Promise(function(r){ setTimeout(r, 800); })
+      .then(function(){ return jsonpSharedOnce(url); });
   });
 }
 
 /* Load once per bank and cache it; only force=true (after publishing, or the
    manual reload button) downloads again. Moving between questions never does. */
+var sharedReqSeq = {};       /* bank name -> latest request id */
 function loadShared(force, bankName){
   bankName = bankName || BANK;
   if(sharedCache[bankName] && !force) return Promise.resolve(sharedCache[bankName]);
   if(sharedPromise[bankName] && !force) return sharedPromise[bankName];
   sharedState[bankName] = "loading";
+  var reqId = (sharedReqSeq[bankName] = (sharedReqSeq[bankName]||0) + 1);
   sharedPromise[bankName] = jsonpShared(SHARED_API+"?bank="+encodeURIComponent(bankName))
     .then(function(d){
       if(!d || !d.ok) throw new Error("bad response");
@@ -461,13 +489,19 @@ function loadShared(force, bankName){
         if(!map[n.num]) map[n.num]=[];
         map[n.num].push(n);
       });
-      sharedCache[bankName] = map; sharedPromise[bankName] = null;
-      sharedState[bankName] = "ready";
-      return map;
+      /* A newer forced reload may have started meanwhile; only the latest
+         request updates the cache so stale data cannot overwrite it. */
+      if(sharedReqSeq[bankName] === reqId){
+        sharedCache[bankName] = map; sharedPromise[bankName] = null;
+        sharedState[bankName] = "ready";
+      }
+      return sharedCache[bankName] || map;
     })
     .catch(function(e){
-      sharedPromise[bankName] = null;
-      sharedState[bankName] = sharedCache[bankName] ? "ready" : "failed";
+      if(sharedReqSeq[bankName] === reqId){
+        sharedPromise[bankName] = null;
+        sharedState[bankName] = sharedCache[bankName] ? "ready" : "failed";
+      }
       throw e;
     });
   return sharedPromise[bankName];
@@ -546,8 +580,28 @@ function postShared(q, noteText, doneMsg){
     headers:{"Content-Type":"text/plain;charset=utf-8"},
     body: JSON.stringify({bank:bankName, num:q.num, nickname:nick, note:noteText})
   }).then(function(){
-    return loadShared(true, bankName);
-  }).then(function(){
+    return loadShared(true, bankName).then(function(){ return true; },
+      function(){ return false; });
+  }).then(function(reloaded){
+    if(!reloaded){
+      /* The POST went out but the confirming reload failed. Show the note
+         from the local cache right away instead of reporting failure for a
+         publish that may well have saved; a later reload reconciles it. */
+      if(!sharedCache[bankName]) sharedCache[bankName] = {};
+      var cur = (sharedCache[bankName][q.num] || []).filter(function(n){
+        return n.nickname !== nick;
+      });
+      if(noteText) cur.push({bank:bankName, num:q.num, nickname:nick,
+        note:noteText, updated_at:new Date().toISOString()});
+      sharedCache[bankName][q.num] = cur;
+      sharedState[bankName] = "ready";
+      sharedDraft = {bank:null, num:null, text:""};
+      if(!stillOn(q, bankName)) return;
+      renderSharedList(q);
+      if(!noteText){ var ta0=$("shared-text"); if(ta0) ta0.value=""; }
+      sharedStatus(doneMsg+"（同步顯示稍後按「重新載入」確認）","ok");
+      return;
+    }
     var list = (sharedCache[bankName] && sharedCache[bankName][q.num]) || [];
     var mine = null;
     for(var i=0;i<list.length;i++) if(list[i].nickname===nick) mine = list[i];
@@ -560,10 +614,10 @@ function postShared(q, noteText, doneMsg){
     if(confirmed) sharedStatus(doneMsg,"ok");
     else sharedStatus("已送出，同步還沒確認到，稍後按「重新載入」查看。","");
   }).catch(function(){
-    /* Either the POST or the confirming reload failed; keep the draft text. */
+    /* The POST itself failed; keep the draft text so nothing is lost. */
     sharedDraft = {bank:bankName, num:q.num, text:noteText};
     if(stillOn(q, bankName) && sharedCache[bankName]) renderSharedList(q);
-    sharedStatus("送出或同步失敗，請檢查網路後再試一次。","err");
+    sharedStatus("送出失敗，請檢查網路後再試一次。","err");
   }).then(function(){
     var p=$("shared-post"), d2=$("shared-del");
     if(p) p.disabled=false; if(d2) d2.disabled=false;
