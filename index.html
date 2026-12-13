@@ -685,7 +685,12 @@ function renderQ(){
     $("session-body").innerHTML =
       '<div class="qcard"><div class="qhead"><span class="qnum">第 '+q.num+' 題</span>'+
       '<span class="qtag">'+BANK+'</span>'+(B().wrong[q.num]?'<span class="qtag">錯題本中</span>':"")+'</div>'+
-      '<p class="qstem">'+esc(q.stem)+'</p><div class="opts">'+opts2+'</div>'+fb+noteHtml(q)+'</div>'+
+      '<p class="qstem">'+esc(q.stem)+'</p><div class="opts">'+opts2+'</div>'+fb+
+      /* Notes (personal + shared) stay hidden until an answer is chosen,
+         so they can't give the answer away during practice. */
+      (answered ? noteHtml(q)
+                : '<div class="feedback" style="background:var(--chip);color:var(--muted)">選了答案後，才會顯示我的筆記與共用筆記。</div>')+
+      '</div>'+
       '<div class="navrow"><button class="btn" id="q-prev" '+(sess.idx===0?"disabled":"")+'>‹ 上一題</button>'+
       '<button class="btn primary" id="q-next" '+(answered?"":"disabled")+'>'+
       (sess.idx===n-1?"看結果":"下一題 ›")+'</button></div>';
