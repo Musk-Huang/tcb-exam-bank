@@ -72,6 +72,20 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   .ic-read{background:#1c3a66;color:#9cc2f5}.ic-practice{background:#4a380f;color:#f0c877}
   .ic-random{background:#123524;color:#5fc98d}.ic-wrong{background:#3d1a18;color:#f08a84}
 }
+.continue-card{display:block;width:100%;text-align:left;margin-top:14px;border:1.5px solid var(--accent);
+  background:linear-gradient(150deg,var(--navy2),var(--navy));color:#eef3fa;border-radius:18px;
+  padding:14px 16px;box-shadow:var(--shadow)}
+.continue-card b{display:block;font-size:1.05rem}
+.continue-card span{display:block;color:#b9c9de;font-size:.85rem;margin-top:3px;line-height:1.5}
+.range-list{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:46vh;overflow:auto;margin-bottom:14px;padding-right:2px}
+.range-btn{border:1.5px solid var(--line);background:var(--input);color:var(--ink);border-radius:12px;
+  padding:10px 8px;font-weight:700;font-size:.92rem}
+.range-custom{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.range-custom input{flex:1;min-width:0;min-height:2.75rem;border:1.5px solid var(--line);border-radius:12px;
+  background:var(--input);color:var(--ink);padding:0 10px;font:inherit;text-align:center}
+.notes-fold{margin-top:16px;border:1px solid var(--line);border-radius:14px;padding:4px 14px 14px;background:var(--input)}
+.notes-fold summary{font-weight:900;cursor:pointer;padding:10px 0 4px}
+#session-body{padding-bottom:88px}
 .suggest{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:18px;
   padding:14px 18px;box-shadow:var(--shadow)}
 .suggest summary{font-weight:900;font-size:1rem;cursor:pointer;padding:4px 0}
@@ -196,13 +210,14 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第2版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
       <div class="bar"><i id="read-bar" style="width:0%"></i></div>
     </div>
 
+    <div id="continue-wrap"></div>
     <div class="modes">
       <button class="mode" id="go-read">
         <span class="ic ic-read"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg></span>
@@ -317,7 +332,7 @@ function normStats(b){
   }
 }
 function blank(){
-  var b = {nickname:"", curBank:"cunhui", banks:{}};
+  var b = {nickname:"", curBank:"cunhui", banks:{}, lastActivity:null};
   BANKS.forEach(function(bk){ b.banks[bk.id]=blankBank(); });
   return b;
 }
@@ -327,6 +342,7 @@ function load(){
       var b = blank();
       if(s.nickname!==undefined) b.nickname = s.nickname;
       if(s.curBank!==undefined) b.curBank = s.curBank;
+      if(s.lastActivity && typeof s.lastActivity==="object") b.lastActivity = s.lastActivity;
       if(s.banks && typeof s.banks==="object"){
         BANKS.forEach(function(bk){
           var src = s.banks[bk.id];
@@ -399,9 +415,13 @@ function applyRoute(){
   if(bi!==curBank){ applyBank(bi); S.curBank=BANKS[bi].id; save(); $("wrong-search").value=""; }
   var idx=NUM2IDX[num];
   if(idx===undefined){ renderHome(false,true); return; }
-  if(mode==="read" || mode==="practice"){
-    var saved=(mode==="practice" && B().practice && !B().practice.done)?B().practice.answers:{};
-    startSession(mode,allIdx(),idx,saved,true);
+  if(mode==="read"){
+    startSession(mode,allIdx(),idx,{},true);
+  } else if(mode==="practice"){
+    var pr2=(B().practice && !B().practice.done)?B().practice:null;
+    var pl2=pr2?practiceList(pr2):allIdx();
+    if(pl2.indexOf(idx)>=0) startSession(mode,pl2,pl2.indexOf(idx),pr2?pr2.answers:{},true);
+    else startSession(mode,allIdx(),idx,{},true);
   } else if(mode==="random" && B().random && B().random.list.indexOf(idx)>=0){
     startSession("random",B().random.list.slice(),B().random.list.indexOf(idx),B().random.answers||{},true);
   } else if(mode==="wrong"){
@@ -414,6 +434,61 @@ function applyRoute(){
 }
 window.addEventListener("popstate",applyRoute);
 window.addEventListener("hashchange",applyRoute);
+
+/* ---------- last activity / continue card ---------- */
+var MODE_LABEL={read:"閱讀模式",practice:"章節練習",random:"隨機測驗",wrong:"錯題練習",wronglist:"錯題本"};
+function recordActivity(mode,num){
+  S.lastActivity={bank:BANKS[curBank].id,bankName:BANK,mode:mode,num:num||null,at:Date.now()};
+  save();
+}
+function deriveActivity(){
+  if(S.lastActivity && MODE_LABEL[S.lastActivity.mode]) return S.lastActivity;
+  /* pre-existing progress from before lastActivity existed */
+  for(var i=0;i<BANKS.length;i++){
+    var b=S.banks[BANKS[i].id], qs=BANKS[i].questions;
+    if(b.random && !b.random.done && b.random.list && b.random.list.length)
+      return {bank:BANKS[i].id,bankName:BANKS[i].name,mode:"random",
+        num:qs[b.random.list[Math.min(b.random.idx||0,b.random.list.length-1)]].num};
+    if(b.practice && !b.practice.done && Object.keys(b.practice.answers||{}).length){
+      var pl=b.practice.list||qs.map(function(_,j){return j;});
+      return {bank:BANKS[i].id,bankName:BANKS[i].name,mode:"practice",
+        num:qs[pl[Math.min(b.practice.idx||0,pl.length-1)]].num};
+    }
+    if((b.readPos||0)>0 || Object.keys(b.readSeen||{}).length)
+      return {bank:BANKS[i].id,bankName:BANKS[i].name,mode:"read",
+        num:qs[Math.min(b.readPos||0,qs.length-1)].num};
+  }
+  return null;
+}
+function renderContinue(){
+  var wrap=$("continue-wrap"); if(!wrap) return;
+  var a=deriveActivity();
+  if(!a){ wrap.innerHTML=""; return; }
+  wrap.innerHTML='<button class="continue-card" id="go-continue" type="button">'+
+    '<b>繼續上次進度 ›</b><span>'+esc(a.bankName)+' · '+MODE_LABEL[a.mode]+
+    (a.num?' · 第 '+a.num+' 題':'')+'</span></button>';
+  $("go-continue").addEventListener("click",function(){
+    var bi=0; BANKS.forEach(function(bk,i){ if(bk.id===a.bank) bi=i; });
+    if(bi!==curBank){ applyBank(bi); S.curBank=BANKS[bi].id; save(); $("wrong-search").value=""; }
+    var idx=a.num?NUM2IDX[a.num]:undefined;
+    if(a.mode==="wronglist" || idx===undefined){ renderWrong(); return; }
+    if(a.mode==="read") startSession("read",allIdx(),idx);
+    else if(a.mode==="practice"){
+      var pr=B().practice;
+      if(pr && !pr.done) startSession("practice",practiceList(pr),
+        Math.min(pr.idx||0,practiceList(pr).length-1),pr.answers||{});
+      else startSession("practice",allIdx(),idx,{});
+    }
+    else if(a.mode==="random" && B().random && !B().random.done)
+      startSession("random",B().random.list.slice(),
+        Math.min(B().random.idx||0,B().random.list.length-1),B().random.answers||{});
+    else if(a.mode==="wrong"){
+      var wl=wrongIdx();
+      startSession("wrong",wl.indexOf(idx)>=0?wl:[idx],Math.max(0,wl.indexOf(idx)),{});
+    }
+    else startSession(a.mode,[idx],0,{});
+  });
+}
 
 /* ---------- home ---------- */
 function renderHome(keepScroll,fromRoute){
@@ -451,15 +526,19 @@ function renderHome(keepScroll,fromRoute){
     : "從第 "+firstNum+" 題開始";
   if(B().practice && !B().practice.done){
     var done = Object.keys(B().practice.answers).length;
-    $("meta-practice").textContent = "進行中：第 "+QUESTIONS[Math.min(B().practice.idx,TOTAL-1)].num+" 題 · 已答 "+done+" / "+TOTAL;
+    var pl = practiceList(B().practice);
+    $("meta-practice").textContent = "進行中"+rangeLabel(B().practice)+"：第 "+
+      QUESTIONS[pl[Math.min(B().practice.idx||0,pl.length-1)]].num+" 題 · 已答 "+done+" / "+pl.length;
   } else if(B().practice && B().practice.done){
-    $("meta-practice").textContent = "已完成一輪 · 上次答對 "+B().practice.score+" / "+TOTAL+"，可重新開始";
-  } else $("meta-practice").textContent = "尚未開始";
+    $("meta-practice").textContent = "已完成一輪"+rangeLabel(B().practice)+" · 上次答對 "+
+      B().practice.score+" / "+practiceList(B().practice).length+"，可重新開始";
+  } else $("meta-practice").textContent = "尚未開始 · 可選範圍";
   $("meta-wrong").textContent = wrongCount ? "共 "+wrongCount+" 題待複習" : "目前沒有錯題";
   var sn = $("suggest-nick");
   if(sn && document.activeElement!==sn && (sn.value==="" || sn.value===sn.dataset.synced)){
     sn.value = S.nickname||""; sn.dataset.synced = sn.value;
   }
+  renderContinue();
   show("view-home", keepScroll);
   if(!fromRoute) setHash("#/", firstRoute);
   firstRoute=false;
@@ -486,9 +565,14 @@ function startSession(mode, list, startIdx, savedAnswers, fromRoute){
 function curQ(){ return QUESTIONS[sess.list[sess.idx]]; }
 
 function noteHtml(q){
-  return '<div class="notebox"><label for="note">我的筆記（只存在這台裝置）</label>'+
+  /* 重點整理 stays visible; the write-a-note forms and everyone else's
+     notes fold away so the question screen stays short */
+  return sharedKeyHtml(q)+
+    '<details class="notes-fold"><summary>我的筆記與共用筆記'+
+    (B().notes[q.num]?'（已有我的筆記）':'')+' · 點開寫筆記／看大家的</summary>'+
+    '<div class="notebox"><label for="note">我的筆記（只存在這台裝置）</label>'+
     '<textarea id="note" placeholder="寫下口訣、易錯點或法規重點…">'+esc(B().notes[q.num]||"")+'</textarea>'+
-    '<div class="saved" id="note-saved"></div></div>'+sharedHtml(q);
+    '<div class="saved" id="note-saved"></div></div>'+sharedHtml(q)+'</details>';
 }
 function bindNote(q){
   var ta = $("note"); if(!ta) return;
@@ -604,16 +688,20 @@ function mySharedNote(q){
     if(S.nickname && list[i].nickname===S.nickname) return list[i];
   return null;
 }
-function sharedHtml(q){
-  var draft = (sharedDraft.bank===BANK && sharedDraft.num===q.num) ? sharedDraft.text : "";
+function sharedKeyHtml(q){
   var initial = sharedCache[BANK] ? "" :
     (sharedState[BANK]==="failed"
-      ? '<div class="shared-empty">共用筆記暫時載入不到，不影響作答；想看時按「重新載入」。</div>'
-      : '<div class="shared-empty">載入共用筆記中…</div>');
+      ? '<div class="shared-empty">共用筆記暫時載入不到，不影響作答；想看時展開下方筆記按「重新載入」。</div>'
+      : '<div class="shared-empty">載入重點整理中…</div>');
+  return '<div class="sharedbox" style="border-top:none;padding-top:4px;margin-top:10px">'+
+    '<div id="key-list">'+initial+'</div></div>';
+}
+function sharedHtml(q){
+  var draft = (sharedDraft.bank===BANK && sharedDraft.num===q.num) ? sharedDraft.text : "";
   return '<div class="sharedbox"><div class="shared-head"><h3>共用筆記</h3>'+
     '<button class="btn" id="shared-reload" type="button">重新載入</button></div>'+
     '<p class="hint">大家都看得到，寫下口訣、易錯點或補充說明，互相幫忙。用同一個暱稱就能修改或刪除自己寫的那則。</p>'+
-    '<div id="shared-list">'+initial+'</div>'+
+    '<div id="shared-list"></div>'+
     '<div class="shared-form">'+
     '<label for="shared-nick">暱稱</label>'+
     '<input type="text" id="shared-nick" maxlength="20" placeholder="例如：阿福" value="'+esc(S.nickname||"")+'">'+
@@ -657,10 +745,19 @@ function noteBodyHtml(n){
 function renderSharedList(q){
   var box = $("shared-list"); if(!box) return;
   var list = (sharedCache[BANK] && sharedCache[BANK][q.num]) || [];
-  if(!list.length){
-    box.innerHTML = '<div class="shared-empty">還沒有人寫共用筆記，來寫第一則吧。</div>';
+  var keyBox = $("key-list");
+  if(keyBox){
+    var keys = list.filter(function(n){ return n.nickname==="重點整理"; });
+    keyBox.innerHTML = keys.length ? keys.map(function(n){
+      return '<div class="shared-item"><div class="who"><b>重點整理</b>'+
+        '<span>'+esc(fmtTime(n.updated_at))+'</span></div>'+noteBodyHtml(n)+'</div>';
+    }).join("") : "";
+  }
+  var others = list.filter(function(n){ return n.nickname!=="重點整理"; });
+  if(!others.length){
+    box.innerHTML = '<div class="shared-empty">還沒有其他人寫共用筆記，來寫第一則吧。</div>';
   } else {
-    box.innerHTML = list.map(function(n){
+    box.innerHTML = others.map(function(n){
       var mine = S.nickname && n.nickname===S.nickname;
       return '<div class="shared-item"><div class="who"><b>'+esc(n.nickname)+'</b>'+
         (mine?'<span class="mine">我的</span>':"")+
@@ -764,7 +861,7 @@ function bindShared(q){
   var reloadBtn = $("shared-reload");
   if(reloadBtn) reloadBtn.addEventListener("click", function(){
     reloadBtn.disabled = true;
-    var box=$("shared-list");
+    var box=$("key-list");
     if(box && !sharedCache[bankName])
       box.innerHTML='<div class="shared-empty">載入共用筆記中…</div>';
     loadShared(true, bankName).then(function(){
@@ -790,8 +887,9 @@ function bindShared(q){
   });
 }
 function showSharedError(q){
-  var box=$("shared-list"); if(!box) return;
-  box.innerHTML = '<div class="shared-empty">共用筆記暫時載入不到，不影響作答；想看時按上方「重新載入」。</div>';
+  var box=$("key-list"); if(box)
+    box.innerHTML = '<div class="shared-empty">共用筆記暫時載入不到，不影響作答；想看時展開下方筆記按「重新載入」。</div>';
+  var box2=$("shared-list"); if(box2) box2.innerHTML="";
 }
 
 /* ---------- problem report / improvement suggestion ----------
@@ -865,6 +963,7 @@ function bindReport(q){
 
 function renderQ(){
   var q = curQ(), n = sess.list.length;
+  recordActivity(sess.mode,q.num);
   /* one rule everywhere: read = position, practice modes = answered share */
   var pct = sess.mode==="read" ? Math.round((sess.idx+1)/n*100)
     : Math.round(Object.keys(sess.answers).length/n*100);
@@ -982,7 +1081,9 @@ function persistRandom(){
 
 function persistPractice(){
   if(sess && sess.mode==="practice"){
-    B().practice = { idx:sess.idx, answers:sess.answers, done:false };
+    var prev=B().practice||{};
+    B().practice = { list:sess.list.slice(), idx:sess.idx, answers:sess.answers,
+      done:false, from:prev.from, to:prev.to };
     save();
   }
 }
@@ -995,7 +1096,9 @@ function finishSession(){
     else wrongNums.push(QUESTIONS[qi].num);
   });
   if(sess.mode==="practice"){
-    B().practice={ idx:sess.idx, answers:sess.answers, done:true, score:ok }; save();
+    var prev2=B().practice||{};
+    B().practice={ list:sess.list.slice(), idx:sess.idx, answers:sess.answers,
+      done:true, score:ok, from:prev2.from, to:prev2.to }; save();
   }
   if(sess.mode==="random"){ B().random=null; save(); }
   var title = sess.mode==="practice" ? "章節練習完成" : sess.mode==="random" ? "隨機測驗結果" : "錯題練習完成";
@@ -1012,7 +1115,7 @@ function finishSession(){
   $("fin-home").addEventListener("click",function(){ renderHome(); });
   var fw=$("fin-wrong"); if(fw) fw.addEventListener("click",function(){ renderWrong(); });
   var fa=$("fin-again"); if(fa) fa.addEventListener("click",function(){
-    if(sess.mode==="practice") startPractice(true);
+    if(sess.mode==="practice"){ var fp=B().practice||{}; startPracticeRange(fp.from||QUESTIONS[0].num, fp.to||QUESTIONS[TOTAL-1].num); }
     else if(sess.mode==="random") askRandom();
     else renderHome();
   });
@@ -1040,23 +1143,69 @@ $("jump-btn").addEventListener("click",doJump);
 $("jump-input").addEventListener("keydown",function(e){ if(e.key==="Enter") doJump(); });
 $("jump-input").addEventListener("input",function(){ $("jump-msg").textContent=""; });
 
-function startPractice(fresh){
-  if(fresh || !B().practice || B().practice.done){
-    B().practice={idx:0,answers:{},done:false}; save();
-    startSession("practice", allIdx(), 0, {});
-  } else {
-    startSession("practice", allIdx(), B().practice.idx, B().practice.answers);
-  }
+function practiceList(pr){
+  return (pr && pr.list && pr.list.length) ? pr.list.slice() : allIdx();
+}
+function rangeLabel(pr){
+  if(!pr || !pr.from || !pr.to) return "";
+  if(pr.from===QUESTIONS[0].num && pr.to===QUESTIONS[TOTAL-1].num) return "（全部）";
+  return "（第 "+pr.from+"–"+pr.to+" 題）";
+}
+function startPracticeRange(fromNum,toNum){
+  var list=[];
+  QUESTIONS.forEach(function(q,i){ if(q.num>=fromNum && q.num<=toNum) list.push(i); });
+  if(!list.length) return;
+  B().practice={list:list,idx:0,answers:{},done:false,from:fromNum,to:toNum}; save();
+  startSession("practice",list,0,{});
+}
+function continuePractice(){
+  var pr=B().practice, list=practiceList(pr);
+  startSession("practice",list,Math.min(pr.idx||0,list.length-1),pr.answers||{});
+}
+function askPracticeRange(){
+  var first=QUESTIONS[0].num, last=QUESTIONS[TOTAL-1].num, segs=[];
+  for(var f=first;f<=last;f+=100) segs.push([f,Math.min(f+99,last)]);
+  modal('<h3>章節練習 · '+BANK+'</h3><p>選練習範圍（依題號），答錯會自動加入錯題本：</p>'+
+    '<div class="range-list">'+
+    '<button class="range-btn" type="button" data-from="'+first+'" data-to="'+last+'">全部 '+first+'–'+last+'（'+TOTAL+' 題）</button>'+
+    segs.map(function(g){
+      return '<button class="range-btn" type="button" data-from="'+g[0]+'" data-to="'+g[1]+'">第 '+g[0]+'–'+g[1]+' 題</button>';
+    }).join("")+'</div>'+
+    '<p style="margin-bottom:8px">或自訂起訖題號（'+first+'–'+last+'）：</p>'+
+    '<div class="range-custom"><input type="number" id="range-from" inputmode="numeric" placeholder="起 '+first+'">'+
+    '<span>–</span><input type="number" id="range-to" inputmode="numeric" placeholder="訖 '+last+'">'+
+    '<button class="btn primary" id="range-go" type="button" style="flex:none">開始</button></div>'+
+    '<div class="shared-status err" id="range-msg" aria-live="polite"></div>'+
+    '<div class="navrow"><button class="btn" id="m-cancel" type="button">取消</button></div>');
+  Array.prototype.forEach.call(document.querySelectorAll(".range-btn"),function(b){
+    b.addEventListener("click",function(){
+      closeModal();
+      startPracticeRange(+b.getAttribute("data-from"),+b.getAttribute("data-to"));
+    });
+  });
+  $("range-go").addEventListener("click",function(){
+    var f=parseInt($("range-from").value,10), t=parseInt($("range-to").value,10);
+    if(!(f>=first && t<=last && f<=t)){
+      $("range-msg").textContent="題號範圍不正確：請輸入 "+first+"–"+last+" 之間、起小於訖的題號。";
+      return;
+    }
+    closeModal(); startPracticeRange(f,t);
+  });
+  $("m-cancel").addEventListener("click",closeModal);
 }
 $("go-practice").addEventListener("click",function(){
-  if(B().practice && !B().practice.done && Object.keys(B().practice.answers).length>0){
-    var done=Object.keys(B().practice.answers).length;
-    modal('<h3>要繼續之前的進度嗎？</h3><p>你上次練到第 '+QUESTIONS[Math.min(B().practice.idx,TOTAL-1)].num+' 題，已答 '+done+' / '+TOTAL+' 題。繼續會從上次的位置接著練，答案與筆記都保留。</p>'+
-      '<div class="navrow"><button class="btn" id="m-fresh">從頭開始</button>'+
-      '<button class="btn primary" id="m-continue">繼續第 '+QUESTIONS[Math.min(B().practice.idx,TOTAL-1)].num+' 題</button></div>');
-    $("m-continue").addEventListener("click",function(){ closeModal(); startPractice(false); });
-    $("m-fresh").addEventListener("click",function(){ closeModal(); startPractice(true); });
-  } else startPractice(true);
+  if(B().practice && !B().practice.done && Object.keys(B().practice.answers||{}).length>0){
+    var pr=B().practice, list=practiceList(pr);
+    var done=Object.keys(pr.answers).length;
+    var curNum=QUESTIONS[list[Math.min(pr.idx||0,list.length-1)]].num;
+    modal('<h3>要繼續之前的進度嗎？</h3><p>你上次練'+rangeLabel(pr)+'到第 '+curNum+
+      ' 題，已答 '+done+' / '+list.length+' 題。繼續會從上次的位置接著練，答案與筆記都保留；'+
+      '重新選範圍會開始新的一輪。</p>'+
+      '<div class="navrow"><button class="btn" id="m-fresh">重新選範圍</button>'+
+      '<button class="btn primary" id="m-continue">繼續第 '+curNum+' 題</button></div>');
+    $("m-continue").addEventListener("click",function(){ closeModal(); continuePractice(); });
+    $("m-fresh").addEventListener("click",function(){ closeModal(); askPracticeRange(); });
+  } else askPracticeRange();
 });
 
 function askRandom(){
@@ -1132,6 +1281,7 @@ function renderWrong(fromRoute,keepScroll){
       });
     });
   }
+  recordActivity("wronglist",null);
   show("view-wrong", keepScroll);
   if(!fromRoute) setHash("#/"+BANKS[curBank].id+"/wronglist", false);
   firstRoute=false;
