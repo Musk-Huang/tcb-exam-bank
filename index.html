@@ -157,7 +157,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .tools .btn{flex:none;min-height:2.5rem;font-size:.9rem}
 .jump{display:flex;gap:8px;align-items:center}
-.jump input{width:118px;min-height:2.5rem;border:1.5px solid var(--line);border-radius:12px;
+.jump input{width:150px;min-height:2.5rem;border:1.5px solid var(--line);border-radius:12px;
   background:var(--card);color:var(--ink);padding:0 10px;font:inherit;text-align:center}
 .toggle{display:inline-flex;align-items:center;gap:8px;background:var(--card);border:1.5px solid var(--line);
   border-radius:14px;padding:0 14px;font-weight:700;font-size:.9rem;min-height:2.5rem;box-shadow:var(--shadow)}
@@ -196,7 +196,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/14 第3版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -260,6 +260,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
       <label class="toggle"><input type="checkbox" id="hide-answer"> 遮住答案自測</label>
       <span class="jump"><input type="number" id="jump-input" inputmode="numeric" placeholder="題號">
       <button class="btn" id="jump-btn">跳題</button></span>
+      <div id="jump-msg" class="shared-status err" style="flex-basis:100%" aria-live="polite"></div>
     </div>
     <div id="session-body"></div>
   </section>
@@ -299,7 +300,22 @@ function applyBank(i){
 var KEY = "cunhui-trial-v1";
 
 /* ---------- local storage (this phone only) ---------- */
-function blankBank(){ return {notes:{}, readPos:0, readSeen:{}, practice:null, wrong:{}, answered:0, correct:0}; }
+function blankBank(){ return {notes:{}, readPos:0, readSeen:{}, practice:null, random:null, wrong:{}, answered:0, correct:0,
+  stats:{practice:{answered:0,correct:0}, random:{answered:0,correct:0}}}; }
+function normStats(b){
+  if(!b.stats || typeof b.stats!=="object") b.stats={};
+  ["practice","random"].forEach(function(m){
+    if(!b.stats[m] || typeof b.stats[m]!=="object") b.stats[m]={answered:0,correct:0};
+    b.stats[m].answered=+b.stats[m].answered||0;
+    b.stats[m].correct=+b.stats[m].correct||0;
+  });
+  /* legacy answered/correct were mixed across modes; keep them as the
+     practice totals so old progress is not lost or double-shown */
+  if((+b.answered||0)>0 && !b.stats.practice.answered && !b.stats.random.answered){
+    b.stats.practice.answered=+b.answered||0;
+    b.stats.practice.correct=+b.correct||0;
+  }
+}
 function blank(){
   var b = {nickname:"", curBank:"cunhui", banks:{}};
   BANKS.forEach(function(bk){ b.banks[bk.id]=blankBank(); });
@@ -321,6 +337,7 @@ function load(){
         /* old single-bank (cunhui) format: keep progress as-is under cunhui */
         for(var k2 in b.banks.cunhui) if(s[k2]!==undefined) b.banks.cunhui[k2]=s[k2];
       }
+      BANKS.forEach(function(bk){ normStats(b.banks[bk.id]); });
       return b;
     } }catch(e){}
   return blank();
@@ -345,9 +362,61 @@ function modal(html){
   $("modal-root").innerHTML = '<div class="overlay"><div class="sheet" role="dialog" aria-modal="true">'+html+'</div></div>';
 }
 function closeModal(){ $("modal-root").innerHTML=""; }
+document.addEventListener("keydown",function(e){
+  if(e.key==="Escape" && $("modal-root").innerHTML) closeModal();
+});
+
+/* ---------- hash routing (bug1) ----------
+   #/ = home, #/<bankId>/<mode>/<num> = a question (shareable),
+   #/<bankId>/wronglist = wrong book. Entering a session pushes one
+   history entry; moving between questions replaces it, so the browser
+   back button returns home first instead of leaving the site. */
+var routeSuppress=false, firstRoute=true;
+function setHash(h,replace){
+  if(location.hash===h) return;
+  routeSuppress=true;
+  if(replace) history.replaceState(null,"",h); else history.pushState(null,"",h);
+  routeSuppress=false;
+}
+function sessionHash(){
+  return "#/"+BANKS[curBank].id+"/"+sess.mode+"/"+curQ().num;
+}
+function applyRoute(){
+  if(routeSuppress) return;
+  var parts=location.hash.replace(/^#\/?/,"").split("/").filter(Boolean);
+  if(!parts.length){ renderHome(false,true); return; }
+  var bi=-1;
+  BANKS.forEach(function(bk,i){ if(bk.id===parts[0]) bi=i; });
+  if(bi<0){ renderHome(false,true); return; }
+  if(parts[1]==="wronglist"){
+    if(bi!==curBank){ applyBank(bi); S.curBank=BANKS[bi].id; save(); $("wrong-search").value=""; }
+    renderWrong(true); return;
+  }
+  var mode=parts[1], num=+parts[2];
+  if(["read","practice","random","wrong"].indexOf(mode)<0 || !num){ renderHome(false,true); return; }
+  if(sess && bi===curBank && sess.mode===mode && !$("view-session").classList.contains("hidden")
+     && curQ().num===num) return;
+  if(bi!==curBank){ applyBank(bi); S.curBank=BANKS[bi].id; save(); $("wrong-search").value=""; }
+  var idx=NUM2IDX[num];
+  if(idx===undefined){ renderHome(false,true); return; }
+  if(mode==="read" || mode==="practice"){
+    var saved=(mode==="practice" && B().practice && !B().practice.done)?B().practice.answers:{};
+    startSession(mode,allIdx(),idx,saved,true);
+  } else if(mode==="random" && B().random && B().random.list.indexOf(idx)>=0){
+    startSession("random",B().random.list.slice(),B().random.list.indexOf(idx),B().random.answers||{},true);
+  } else if(mode==="wrong"){
+    var wl=wrongIdx();
+    startSession("wrong",wl.indexOf(idx)>=0?wl:[idx],Math.max(0,wl.indexOf(idx)),{},true);
+  } else {
+    startSession(mode,[idx],0,{},true);
+    sess.noPersist=true; /* shared single-question link: don't clobber a saved random session */
+  }
+}
+window.addEventListener("popstate",applyRoute);
+window.addEventListener("hashchange",applyRoute);
 
 /* ---------- home ---------- */
-function renderHome(keepScroll){
+function renderHome(keepScroll,fromRoute){
   var firstNum = QUESTIONS[0].num, lastNum = QUESTIONS[TOTAL-1].num;
   $("hero-desc").textContent = BANK+" · 共 "+TOTAL.toLocaleString()+" 題 · 第 "+firstNum+"–"+lastNum+" 題";
   $("banks").innerHTML = BANKS.map(function(bk,i){
@@ -358,18 +427,23 @@ function renderHome(keepScroll){
     btn.addEventListener("click",function(){
       var y = window.scrollY;
       applyBank(+btn.getAttribute("data-bank"));
-      S.curBank = BANKS[curBank].id; save(); renderHome(true);
+      S.curBank = BANKS[curBank].id; save(); $("wrong-search").value=""; renderHome(true);
       window.scrollTo(0,y);
     });
   });
   $("foot-source").textContent = "題庫來源：存匯 450 題 · 授信 1,135 題 · 外匯 450 題 · 理財 450 題 · 其他 515 題（共 3,000 題）· "+
-    "個人記錄只存在這支手機，換手機或清除瀏覽器資料會遺失；共用筆記存在共用資料庫";
+    "個人記錄只存在這台裝置，換手機或清除瀏覽器資料會遺失；共用筆記存在共用資料庫";
   var ji = $("jump-input"); ji.min = firstNum; ji.max = lastNum;
-  ji.placeholder = "題號 "+firstNum+"–"+lastNum;
+  ji.placeholder = firstNum+"–"+lastNum;
+  $("wrong-title").textContent = "錯題本 · "+BANK;
   var readCount = Object.keys(B().readSeen).length;
   var wrongCount = Object.keys(B().wrong).length;
-  $("meta-random").textContent = B().answered
-    ? "已作答 "+B().answered+" 題 · 正確率 "+Math.round(B().correct/B().answered*100)+"%"
+  var rs=B().stats.random;
+  if(B().random && !B().random.done){
+    $("meta-random").textContent = "進行中：已答 "+Object.keys(B().random.answers||{}).length+
+      " / "+B().random.list.length+" 題 · 繼續測驗";
+  } else $("meta-random").textContent = rs.answered
+    ? "已作答 "+rs.answered+" 題 · 正確率 "+Math.round(rs.correct/rs.answered*100)+"%"
     : "尚未作答";
   $("read-bar").style.width = (readCount/TOTAL*100)+"%";
   $("meta-read").textContent = readCount
@@ -387,13 +461,15 @@ function renderHome(keepScroll){
     sn.value = S.nickname||""; sn.dataset.synced = sn.value;
   }
   show("view-home", keepScroll);
+  if(!fromRoute) setHash("#/", firstRoute);
+  firstRoute=false;
 }
 
 /* ---------- session engine ---------- */
 /* mode: read | practice | random | wrong ; list: array of question indexes */
 var sess = null;
 
-function startSession(mode, list, startIdx, savedAnswers){
+function startSession(mode, list, startIdx, savedAnswers, fromRoute){
   sess = { mode:mode, list:list, idx:startIdx||0,
            answers: savedAnswers||{}, revealed:false, finished:false };
   $("session-title").textContent =
@@ -402,13 +478,15 @@ function startSession(mode, list, startIdx, savedAnswers){
     mode==="random" ? "隨機測驗 · "+BANK : "錯題練習 · "+BANK;
   $("read-tools").classList.toggle("hidden", mode!=="read");
   show("view-session");
+  if(!fromRoute) setHash(sessionHash(), false);
   renderQ();
+  firstRoute=false;
 }
 
 function curQ(){ return QUESTIONS[sess.list[sess.idx]]; }
 
 function noteHtml(q){
-  return '<div class="notebox"><label for="note">我的筆記（只存在這支手機）</label>'+
+  return '<div class="notebox"><label for="note">我的筆記（只存在這台裝置）</label>'+
     '<textarea id="note" placeholder="寫下口訣、易錯點或法規重點…">'+esc(B().notes[q.num]||"")+'</textarea>'+
     '<div class="saved" id="note-saved"></div></div>'+sharedHtml(q);
 }
@@ -670,7 +748,7 @@ function bindShared(q){
   });
   $("shared-post").addEventListener("click", function(){
     var text = ta.value.trim();
-    if(!text){ sharedStatus("筆記是空的，寫點內容再發布；要刪除請按刪除按鈕。","err"); ta.focus(); return; }
+    if(!text){ sharedStatus("筆記是空的，寫點內容再發布。","err"); ta.focus(); return; }
     postShared(q, text, "已發布，大家都看得到了 ✓");
   });
   $("shared-del").addEventListener("click", function(){
@@ -787,7 +865,9 @@ function bindReport(q){
 
 function renderQ(){
   var q = curQ(), n = sess.list.length;
-  var pct = Math.round((sess.idx+1)/n*100);
+  /* one rule everywhere: read = position, practice modes = answered share */
+  var pct = sess.mode==="read" ? Math.round((sess.idx+1)/n*100)
+    : Math.round(Object.keys(sess.answers).length/n*100);
   $("prog-text").textContent = "第 "+q.num+" 題 · "+(sess.idx+1)+"/"+n;
   $("prog-bar").style.width = pct+"%";
   $("prog-pct").textContent = pct+"%";
@@ -801,27 +881,28 @@ function renderQ(){
 
   if(sess.mode==="read"){
     B().readPos = sess.idx; B().readSeen[q.num]=1; save();
-    var hide = $("hide-answer").checked && !sess.revealed;
+    var qi0=sess.list[sess.idx], rChosen=sess.answers[qi0];
+    var hide = $("hide-answer").checked && rChosen===undefined;
     var opts = q.options.map(function(o,i){
-      var cls = (!hide && i===q.answer-1) ? "opt correct" : "opt";
-      var mark = (!hide && i===q.answer-1) ? '<span class="mark">✓ 正解 '+q.answer+'</span>' : "";
-      return '<button class="'+cls+'" data-opt="'+i+'" '+(hide?"":"disabled")+'>'+
+      var cls="opt", mark="";
+      if(!hide && i===q.answer-1){ cls+=" correct"; mark='<span class="mark">✓ 正解 '+q.answer+'</span>'; }
+      else if(rChosen!==undefined && i===rChosen){ cls+=" wrong"; mark='<span class="mark">✗</span>'; }
+      return '<button class="'+cls+'" data-opt="'+i+'">'+
         '<span class="optnum">'+(i+1)+'</span><span>'+esc(o)+'</span>'+mark+'</button>';
     }).join("");
     $("session-body").innerHTML =
       '<div class="qcard"><div class="qhead"><span class="qnum">第 '+q.num+' 題</span>'+
       '<span class="qtag">'+BANK+'</span>'+(B().wrong[q.num]?'<span class="qtag">錯題本中</span>':"")+reportBtnHtml()+'</div>'+
       '<p class="qstem">'+esc(q.stem)+'</p><div class="opts">'+opts+'</div>'+
-      (hide ? '<div class="feedback" style="background:var(--chip);color:var(--muted)">先想好答案，點任一選項看正解。</div>' : "")+
-      noteHtml(q)+'</div>'+
+      /* while the answer is hidden, notes stay folded away too */
+      (hide ? '<div class="feedback" style="background:var(--chip);color:var(--muted)">先想好答案，點任一選項看正解；選了之後才會顯示筆記。</div>'
+            : noteHtml(q))+'</div>'+
       '<div class="navrow"><button class="btn" id="q-prev" '+(sess.idx===0?"disabled":"")+'>‹ 上一題</button>'+
       '<button class="btn primary" id="q-next">'+(sess.idx===n-1?"讀完了，回首頁":"下一題 ›")+'</button></div>';
     bindNote(q);
-    if(hide){
-      Array.prototype.forEach.call(document.querySelectorAll(".opt"),function(b){
-        b.addEventListener("click",function(){ sess.revealed=true; renderQ(); });
-      });
-    }
+    Array.prototype.forEach.call(document.querySelectorAll(".opt"),function(b){
+      b.addEventListener("click",function(){ answerRead(+b.getAttribute("data-opt")); });
+    });
   } else {
     var chosen = sess.answers[sess.list[sess.idx]];
     var answered = chosen!==undefined;
@@ -853,9 +934,10 @@ function renderQ(){
   }
   bindShared(q);
   bindReport(q);
-  $("q-prev").addEventListener("click",function(){ if(sess.idx>0){ sess.idx--; sess.revealed=false; persistPractice(); renderQ(); window.scrollTo(0,0); }});
+  setHash(sessionHash(), true);
+  $("q-prev").addEventListener("click",function(){ if(sess.idx>0){ sess.idx--; sess.revealed=false; persistPractice(); persistRandom(); renderQ(); window.scrollTo(0,0); }});
   $("q-next").addEventListener("click",function(){
-    if(sess.idx<sess.list.length-1){ sess.idx++; sess.revealed=false; persistPractice(); renderQ(); window.scrollTo(0,0); }
+    if(sess.idx<sess.list.length-1){ sess.idx++; sess.revealed=false; persistPractice(); persistRandom(); renderQ(); window.scrollTo(0,0); }
     else finishSession();
   });
 }
@@ -864,11 +946,38 @@ function answerQ(choice){
   var qi = sess.list[sess.idx], q = QUESTIONS[qi];
   sess.answers[qi]=choice;
   var right = choice===q.answer-1;
-  B().answered++; if(right) B().correct++;
+  if(sess.mode==="practice" || sess.mode==="random"){
+    B().stats[sess.mode].answered++; if(right) B().stats[sess.mode].correct++;
+  }
   if(right){ if(sess.mode==="wrong") delete B().wrong[q.num]; }
   else B().wrong[q.num]=(B().wrong[q.num]||0)+1;
-  save(); persistPractice();
+  save(); persistPractice(); persistRandom();
   renderQ();
+}
+/* reading self-test: ✓/✗ feedback, wrong picks join the wrong book,
+   re-picking updates it by the last choice (bug6) */
+function answerRead(choice){
+  var qi=sess.list[sess.idx], q=QUESTIONS[qi];
+  if(!sess.readCounted) sess.readCounted={};
+  sess.answers[qi]=choice; sess.revealed=true;
+  if(choice===q.answer-1){
+    if(sess.readCounted[qi]){
+      B().wrong[q.num]=(B().wrong[q.num]||1)-1;
+      if(B().wrong[q.num]<=0) delete B().wrong[q.num];
+      sess.readCounted[qi]=false;
+    }
+  } else if(!sess.readCounted[qi]){
+    B().wrong[q.num]=(B().wrong[q.num]||0)+1;
+    sess.readCounted[qi]=true;
+  }
+  save(); renderQ();
+}
+function persistRandom(){
+  if(sess && sess.mode==="random" && !sess.noPersist){
+    B().random={list:sess.list.slice(), idx:sess.idx, answers:sess.answers,
+      pick:sess.list.length, done:false};
+    save();
+  }
 }
 
 function persistPractice(){
@@ -888,6 +997,7 @@ function finishSession(){
   if(sess.mode==="practice"){
     B().practice={ idx:sess.idx, answers:sess.answers, done:true, score:ok }; save();
   }
+  if(sess.mode==="random"){ B().random=null; save(); }
   var title = sess.mode==="practice" ? "章節練習完成" : sess.mode==="random" ? "隨機測驗結果" : "錯題練習完成";
   $("session-title").textContent=title;
   $("prog-text").textContent="完成"; $("prog-bar").style.width="100%"; $("prog-pct").textContent="100%";
@@ -899,8 +1009,8 @@ function finishSession(){
     '<div class="navrow"><button class="btn" id="fin-home">回首頁</button>'+
     (wrongNums.length?'<button class="btn primary" id="fin-wrong">去看錯題本</button>'
                      :'<button class="btn primary" id="fin-again">再練一次</button>')+'</div>';
-  $("fin-home").addEventListener("click",renderHome);
-  var fw=$("fin-wrong"); if(fw) fw.addEventListener("click",renderWrong);
+  $("fin-home").addEventListener("click",function(){ renderHome(); });
+  var fw=$("fin-wrong"); if(fw) fw.addEventListener("click",function(){ renderWrong(); });
   var fa=$("fin-again"); if(fa) fa.addEventListener("click",function(){
     if(sess.mode==="practice") startPractice(true);
     else if(sess.mode==="random") askRandom();
@@ -916,10 +1026,19 @@ $("go-read").addEventListener("click",function(){
   startSession("read", allIdx(), Math.min(B().readPos||0, TOTAL-1));
 });
 $("hide-answer").addEventListener("change",function(){ sess.revealed=false; renderQ(); });
-$("jump-btn").addEventListener("click",function(){
+function doJump(){
   var v=parseInt($("jump-input").value,10);
-  if(NUM2IDX[v]!==undefined){ sess.idx=NUM2IDX[v]; sess.revealed=false; renderQ(); }
-});
+  var first=QUESTIONS[0].num, last=QUESTIONS[TOTAL-1].num;
+  if(NUM2IDX[v]!==undefined){
+    $("jump-msg").textContent="";
+    sess.idx=NUM2IDX[v]; sess.revealed=false; renderQ(); window.scrollTo(0,0);
+  } else {
+    $("jump-msg").textContent="題號超出範圍："+BANK+"是第 "+first+"–"+last+" 題，請輸入這個範圍內的題號。";
+  }
+}
+$("jump-btn").addEventListener("click",doJump);
+$("jump-input").addEventListener("keydown",function(e){ if(e.key==="Enter") doJump(); });
+$("jump-input").addEventListener("input",function(){ $("jump-msg").textContent=""; });
 
 function startPractice(fresh){
   if(fresh || !B().practice || B().practice.done){
@@ -941,6 +1060,20 @@ $("go-practice").addEventListener("click",function(){
 });
 
 function askRandom(){
+  if(B().random && !B().random.done && B().random.list.length){
+    var rd=Object.keys(B().random.answers||{}).length;
+    modal('<h3>繼續之前的隨機測驗？</h3><p>'+BANK+'上次抽了 '+B().random.list.length+
+      ' 題，已答 '+rd+' 題，進度還在。繼續會從第 '+(Math.min(B().random.idx,B().random.list.length-1)+1)+
+      ' 題接著答。</p><div class="navrow"><button class="btn" id="m-fresh">重新開始</button>'+
+      '<button class="btn primary" id="m-continue">繼續測驗</button></div>');
+    $("m-continue").addEventListener("click",function(){
+      closeModal();
+      startSession("random",B().random.list.slice(),
+        Math.min(B().random.idx||0,B().random.list.length-1),B().random.answers||{});
+    });
+    $("m-fresh").addEventListener("click",function(){ B().random=null; save(); closeModal(); askRandom(); });
+    return;
+  }
   modal('<h3>隨機測驗 · '+BANK+'</h3><p>從'+BANK+' '+TOTAL+' 題隨機抽題，答錯會自動加入錯題本。選題數：</p>'+
     '<div class="chips" id="rand-chips">'+[10,20,30,50].map(function(n){
       return '<button class="chip'+(n===20?" sel":"")+'" data-n="'+n+'">'+n+' 題</button>'; }).join("")+'</div>'+
@@ -960,6 +1093,7 @@ function askRandom(){
     var pool=allIdx();
     for(var i=pool.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=pool[i];pool[i]=pool[j];pool[j]=t; }
     startSession("random", pool.slice(0,pick), 0, {});
+    persistRandom();
   });
 }
 $("go-random").addEventListener("click",askRandom);
@@ -969,7 +1103,7 @@ function wrongIdx(){
   return Object.keys(B().wrong).map(function(num){ return NUM2IDX[num]; })
     .filter(function(i){ return i!==undefined; }).sort(function(a,b){return a-b;});
 }
-function renderWrong(){
+function renderWrong(fromRoute,keepScroll){
   $("wrong-title").textContent = "錯題本 · "+BANK;
   var list=wrongIdx(), kw=($("wrong-search").value||"").trim();
   var shown=list.filter(function(i){
@@ -977,12 +1111,13 @@ function renderWrong(){
     var q=QUESTIONS[i];
     return String(q.num)===kw || q.stem.indexOf(kw)>=0;
   });
-  $("wrong-practice").disabled = !list.length;
-  $("wrong-clear").disabled = !list.length;
+  $("wrong-practice").disabled = !shown.length;
+  $("wrong-practice").textContent = kw ? "練習搜尋結果（"+shown.length+" 題）" : "練習全部錯題";
+  $("wrong-clear").disabled = !list.length || (!!kw && !shown.length);
   if(!list.length){
     $("wrong-list").innerHTML='<div class="empty">目前沒有錯題。<br>去章節練習或隨機測驗，答錯的題目會自動收集到這裡。</div>';
   } else if(!shown.length){
-    $("wrong-list").innerHTML='<div class="empty">找不到符合「'+esc(kw)+'」的錯題。</div>';
+    $("wrong-list").innerHTML='<div class="empty">搜尋無結果：找不到符合「'+esc(kw)+'」的錯題。<br>錯題本裡還有 '+list.length+' 題，清除搜尋關鍵字就能看到。</div>';
   } else {
     $("wrong-list").innerHTML=shown.map(function(i){
       var q=QUESTIONS[i];
@@ -997,22 +1132,30 @@ function renderWrong(){
       });
     });
   }
-  show("view-wrong");
+  show("view-wrong", keepScroll);
+  if(!fromRoute) setHash("#/"+BANKS[curBank].id+"/wronglist", false);
+  firstRoute=false;
 }
-$("go-wrong").addEventListener("click",renderWrong);
-$("wrong-back").addEventListener("click",renderHome);
-$("wrong-search").addEventListener("input",renderWrong);
-$("wrong-practice").addEventListener("click",function(){ startSession("wrong", wrongIdx(), 0, {}); });
+$("go-wrong").addEventListener("click",function(){ renderWrong(); });
+$("wrong-back").addEventListener("click",function(){ renderHome(); });
+$("wrong-search").addEventListener("input",function(){ renderWrong(true,true); });
+$("wrong-practice").addEventListener("click",function(){
+  var kw=($("wrong-search").value||"").trim();
+  var list=wrongIdx().filter(function(i){
+    return !kw || String(QUESTIONS[i].num)===kw || QUESTIONS[i].stem.indexOf(kw)>=0;
+  });
+  if(list.length) startSession("wrong", list, 0, {});
+});
 $("wrong-clear").addEventListener("click",function(){
   modal('<h3>清空錯題本？</h3><p>會移除'+BANK+'目前 '+Object.keys(B().wrong).length+' 題錯題紀錄，筆記與其他進度不受影響。</p>'+
     '<div class="navrow"><button class="btn" id="m-cancel">取消</button>'+
     '<button class="btn primary" id="m-ok">確定清空</button></div>');
   $("m-cancel").addEventListener("click",closeModal);
-  $("m-ok").addEventListener("click",function(){ B().wrong={}; save(); closeModal(); renderWrong(); });
+  $("m-ok").addEventListener("click",function(){ B().wrong={}; save(); closeModal(); renderWrong(true,true); });
 });
 
 $("btn-back").addEventListener("click",function(){
-  persistPractice(); renderHome();
+  persistPractice(); persistRandom(); renderHome();
 });
 
 /* ---------- export / reset ---------- */
@@ -1025,7 +1168,7 @@ $("btn-export").addEventListener("click",function(){
   setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
 });
 $("btn-reset").addEventListener("click",function(){
-  modal('<h3>清除全部紀錄？</h3><p>五類題庫的閱讀進度、練習進度、錯題與個人筆記都會從這支手機刪除，無法復原（共用筆記在共用資料庫，不受影響）。建議先匯出備份。</p>'+
+  modal('<h3>清除全部紀錄？</h3><p>五類題庫的閱讀進度、練習進度、錯題與個人筆記都會從這台裝置刪除，無法復原（共用筆記在共用資料庫，不受影響）。建議先匯出備份。</p>'+
     '<div class="navrow"><button class="btn" id="m-cancel">取消</button>'+
     '<button class="btn primary" id="m-ok">確定清除</button></div>');
   $("m-cancel").addEventListener("click",closeModal);
@@ -1050,7 +1193,7 @@ $("suggest-post").addEventListener("click", function(){
   }).then(function(){ btn.disabled = false; });
 });
 
-renderHome();
+if(location.hash && location.hash!=="#/") applyRoute(); else renderHome();
 </script>
 </body>
 </html>
