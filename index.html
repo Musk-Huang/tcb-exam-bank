@@ -222,7 +222,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第4版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第5版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -551,6 +551,13 @@ function renderHome(keepScroll,fromRoute){
     sn.value = S.nickname||""; sn.dataset.synced = sn.value;
   }
   renderContinue();
+  /* Preload this bank's shared notes so key notes are ready on entering a
+     question. Cached / in-flight loads are not re-fetched (loadShared
+     handles that); after a failure, throttle retries to once per 15s so
+     repeated renderHome calls don't hammer the API. */
+  if(!sharedCache[BANK] &&
+     !(sharedState[BANK]==="failed" && Date.now()-(sharedLastTry[BANK]||0)<=15000))
+    loadShared(false).catch(function(){});
   show("view-home", keepScroll);
   if(!fromRoute) setHash("#/", firstRoute);
   firstRoute=false;
@@ -603,7 +610,8 @@ function bindNote(q){
 var SHARED_API = "https://script.google.com/macros/s/AKfycbylIwjbbwA3UcM_KiVSdiy90EX4PrW90SV9nzqzOeAE0IF2j3GypZqDE3JScCFOPYg/exec";
 var sharedCache = {};        /* bank name -> {num: [ {nickname,note,updated_at}, ... ]} */
 var sharedPromise = {};      /* bank name -> Promise */
-var sharedState = {};        /* bank name -> "loading" | "ready" | "failed" (initial load tried once) */
+var sharedState = {};        /* bank name -> "loading" | "ready" | "failed" */
+var sharedLastTry = {};      /* bank name -> timestamp of last load attempt (retry throttle) */
 var sharedDraft = { bank:null, num:null, text:"" };
 var sharedCbSeq = 0;
 
@@ -659,6 +667,7 @@ function loadShared(force, bankName){
   if(sharedCache[bankName] && !force) return Promise.resolve(sharedCache[bankName]);
   if(sharedPromise[bankName] && !force) return sharedPromise[bankName];
   sharedState[bankName] = "loading";
+  sharedLastTry[bankName] = Date.now();
   var reqId = (sharedReqSeq[bankName] = (sharedReqSeq[bankName]||0) + 1);
   sharedPromise[bankName] = jsonpShared(SHARED_API+"?bank="+encodeURIComponent(bankName))
     .then(function(d){
@@ -1044,11 +1053,23 @@ function bindShared(q){
       var b=$("shared-reload"); if(b) b.disabled=false;
     });
   });
-  /* Initial load only, once per bank: use the cache afterwards, and if that
-     first load failed, don't retry on every question — the reload button and
-     publishing are what sync again. No notes yet is fine, just show empty. */
+  /* Use the cache once loaded. If an earlier load failed, auto-retry when
+     the last attempt was over 15s ago (throttled, so moving between
+     questions doesn't hammer the API); otherwise show the error with a
+     manual reload button right in the key-note area. */
   if(sharedCache[bankName]){ renderSharedList(q); return; }
-  if(sharedState[bankName]==="failed"){ showSharedError(q); return; }
+  if(sharedState[bankName]==="failed"){
+    if(Date.now()-(sharedLastTry[bankName]||0)>15000){
+      var kb=$("key-list");
+      if(kb) kb.innerHTML='<div class="shared-empty">載入重點整理中…</div>';
+      loadShared(true, bankName).then(function(){
+        if(stillOn(q, bankName)) renderSharedList(q);
+      }).catch(function(){
+        if(stillOn(q, bankName) && !sharedCache[bankName]) showSharedError(q);
+      });
+    } else showSharedError(q);
+    return;
+  }
   loadShared(false, bankName).then(function(){
     if(stillOn(q, bankName)) renderSharedList(q);
   }).catch(function(){
@@ -1056,8 +1077,23 @@ function bindShared(q){
   });
 }
 function showSharedError(q){
-  var box=$("key-list"); if(box)
-    box.innerHTML = '<div class="shared-empty">共用筆記暫時載入不到，不影響作答；想看時展開下方筆記按「重新載入」。</div>';
+  var bankName = BANK;
+  var box=$("key-list"); if(box){
+    box.innerHTML = '<div class="shared-empty">共用筆記暫時載入不到，不影響作答。'+
+      '<div class="key-actions"><button class="btn" id="key-reload" type="button">重新載入重點</button></div></div>';
+    var btn=$("key-reload");
+    if(btn) btn.addEventListener("click", function(){
+      btn.disabled = true;
+      box.innerHTML = '<div class="shared-empty">載入重點整理中…</div>';
+      loadShared(true, bankName).then(function(){
+        if(stillOn(q, bankName)) renderSharedList(q);
+      }).catch(function(){
+        if(stillOn(q, bankName)){
+          if(sharedCache[bankName]) renderSharedList(q); else showSharedError(q);
+        }
+      });
+    });
+  }
   var box2=$("shared-list"); if(box2) box2.innerHTML="";
 }
 
