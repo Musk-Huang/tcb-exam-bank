@@ -118,9 +118,6 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .opt .mark{margin-left:auto;flex:none;font-weight:900}
 .opt.correct .mark{color:var(--good)} .opt.wrong .mark{color:var(--bad)}
 .feedback{margin-top:16px;border-radius:14px;padding:14px 16px;line-height:1.65;font-size:.95rem}
-.feedback.ok{background:var(--good-bg);color:var(--good)}
-.feedback.no{background:var(--bad-bg);color:var(--bad)}
-.feedback b{font-size:1.02rem}
 .notebox{margin-top:16px}
 .notebox label{display:block;font-size:.85rem;font-weight:700;color:var(--muted);margin-bottom:6px}
 .notebox textarea{width:100%;min-height:64px;resize:vertical;border:1.5px solid var(--line);
@@ -824,16 +821,10 @@ function renderQ(){
       return '<button class="'+cls+'" data-opt="'+i+'" '+(answered?"disabled":"")+'>'+
         '<span class="optnum">'+(i+1)+'</span><span>'+esc(o)+'</span>'+mark+'</button>';
     }).join("");
-    var fb="";
-    if(answered){
-      var right = chosen===q.answer-1;
-      fb = '<div class="feedback '+(right?"ok":"no")+'"><b>'+(right?"答對了 ✓":"答錯了 ✗")+'</b>'+
-        '　正確答案是 '+q.answer+'：'+esc(q.options[q.answer-1])+'</div>';
-    }
     $("session-body").innerHTML =
       '<div class="qcard"><div class="qhead"><span class="qnum">第 '+q.num+' 題</span>'+
       '<span class="qtag">'+BANK+'</span>'+(B().wrong[q.num]?'<span class="qtag">錯題本中</span>':"")+reportBtnHtml()+'</div>'+
-      '<p class="qstem">'+esc(q.stem)+'</p><div class="opts">'+opts2+'</div>'+fb+
+      '<p class="qstem">'+esc(q.stem)+'</p><div class="opts">'+opts2+'</div>'+
       /* Notes (personal + shared) stay hidden until an answer is chosen,
          so they can't give the answer away during practice. */
       (answered ? noteHtml(q)
