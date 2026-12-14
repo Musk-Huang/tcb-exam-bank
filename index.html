@@ -149,6 +149,18 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .key-list li.key-head{list-style:none;margin-left:-1.25em;font-weight:900}
 .key-list li.key-sub{list-style:none;margin-left:.6em}
 .key-source{margin-top:8px;color:var(--muted);font-size:.85rem}
+.key-actions{display:flex;justify-content:flex-end;margin-top:8px}
+.key-actions .btn{flex:none;min-height:2.25rem;font-size:.82rem;padding:0 14px}
+.key-history{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}
+.key-history summary{cursor:pointer;color:var(--muted);font-size:.85rem;font-weight:700}
+.key-ver{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;border-bottom:1px dashed var(--line);font-size:.85rem}
+.key-ver:last-child{border-bottom:none}
+.key-ver .when{color:var(--muted);font-size:.78rem}
+.key-ver .btn{flex:none;margin-left:auto;min-height:2rem;font-size:.78rem;padding:0 10px}
+.sheet{max-height:92vh;overflow-y:auto}
+.sheet .shared-form label:first-of-type{margin-top:0}
+.key-textarea{min-height:190px !important}
+.key-rules{background:var(--input);border:1px dashed var(--line);border-radius:12px;padding:10px 12px;color:var(--muted);font-size:.82rem;line-height:1.65;margin:0 0 6px}
 .shared-empty{color:var(--muted);font-size:.9rem;line-height:1.65;background:var(--input);
   border:1px dashed var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
 .shared-form label{display:block;font-size:.85rem;font-weight:700;color:var(--muted);margin:12px 0 6px}
@@ -210,7 +222,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第2版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第3版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -682,10 +694,48 @@ function fmtTime(t){
   function p(x){ return (x<10?"0":"")+x; }
   return d.getFullYear()+"/"+p(d.getMonth()+1)+"/"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes());
 }
+/* Key-note versions: the original lives under nickname 重點整理;
+   each editor's version is 重點整理·<暱稱>, so the Apps Script upsert
+   (bank+num+nickname) overwrites only that editor's own version and
+   every other version stays as history. The newest updated_at wins. */
+function isKeyNote(n){
+  return !!n && (n.nickname==="重點整理" ||
+    String(n.nickname||"").indexOf("重點整理·")===0);
+}
+function keyEditor(n){
+  return n.nickname==="重點整理" ? "皮皮（原始）"
+    : String(n.nickname).slice("重點整理·".length);
+}
+function keyVersions(q){
+  var list = (sharedCache[BANK] && sharedCache[BANK][q.num]) || [];
+  return list.filter(isKeyNote).slice().sort(function(a,b){
+    var ta=new Date(a.updated_at).getTime(), tb=new Date(b.updated_at).getTime();
+    if(!isNaN(ta) && !isNaN(tb) && ta!==tb) return tb-ta;
+    return String(b.updated_at||"").localeCompare(String(a.updated_at||""));
+  });
+}
+function cleanKeyText(text){
+  var lines = String(text||"").replace(/^【重點】\s*/,"").split(/\r?\n/);
+  var out=[], inSource=false;
+  lines.forEach(function(line){
+    var t=line.trim();
+    if(/^資料來源[:：]/.test(t)){ inSource=true; return; }
+    if(inSource && t && !/^・/.test(t) && !/^出處[:：]/.test(t) &&
+       !/^[0-9]+[、．.]/.test(t)){ return; }
+    inSource=false; out.push(line.replace(/\s+$/,""));
+  });
+  /* keep only the last 出處 line */
+  var srcIdx=-1;
+  out.forEach(function(line,i){ if(/^出處[:：]/.test(line.trim())) srcIdx=i; });
+  out = out.filter(function(line,i){
+    return !/^出處[:：]/.test(line.trim()) || i===srcIdx;
+  });
+  return out.join("\n").replace(/\n{3,}/g,"\n\n").trim();
+}
 function mySharedNote(q){
   var list = (sharedCache[BANK] && sharedCache[BANK][q.num]) || [];
   for(var i=0;i<list.length;i++)
-    if(S.nickname && list[i].nickname===S.nickname) return list[i];
+    if(S.nickname && !isKeyNote(list[i]) && list[i].nickname===S.nickname) return list[i];
   return null;
 }
 function sharedKeyHtml(q){
@@ -700,7 +750,7 @@ function sharedHtml(q){
   var draft = (sharedDraft.bank===BANK && sharedDraft.num===q.num) ? sharedDraft.text : "";
   return '<div class="sharedbox"><div class="shared-head"><h3>共用筆記</h3>'+
     '<button class="btn" id="shared-reload" type="button">重新載入</button></div>'+
-    '<p class="hint">大家都看得到，寫下口訣、易錯點或補充說明，互相幫忙。用同一個暱稱就能修改或刪除自己寫的那則。</p>'+
+    '<p class="hint">大家都看得到，寫下口訣、易錯點或補充說明，互相幫忙。用同一個暱稱就能修改或刪除自己寫的那則。重點整理可在上方按「修改重點」共同維護，會留下最後修改者。</p>'+
     '<div id="shared-list"></div>'+
     '<div class="shared-form">'+
     '<label for="shared-nick">暱稱</label>'+
@@ -717,7 +767,7 @@ function sharedHtml(q){
    the single 出處 line apart at the end. Other notes stay plain. */
 function noteBodyHtml(n){
   var text = String(n.note||"").replace(/^【重點】\s*/,"");
-  if(n.nickname!=="重點整理") return '<p>'+esc(text)+'</p>';
+  if(!isKeyNote(n)) return '<p>'+esc(text)+'</p>';
   var source = "";
   var m = text.match(/\n?出處[:：]\s*([^\n]+)\s*$/);
   if(m){ source = m[1].trim(); text = text.slice(0,m.index).trim(); }
@@ -747,13 +797,37 @@ function renderSharedList(q){
   var list = (sharedCache[BANK] && sharedCache[BANK][q.num]) || [];
   var keyBox = $("key-list");
   if(keyBox){
-    var keys = list.filter(function(n){ return n.nickname==="重點整理"; });
-    keyBox.innerHTML = keys.length ? keys.map(function(n){
-      return '<div class="shared-item"><div class="who"><b>重點整理</b>'+
-        '<span>'+esc(fmtTime(n.updated_at))+'</span></div>'+noteBodyHtml(n)+'</div>';
-    }).join("") : "";
+    var versions = keyVersions(q), cur = versions[0] || null;
+    var keyHtml = cur
+      ? '<div class="shared-item"><div class="who"><b>重點整理</b>'+
+        '<span>最後修改：'+esc(keyEditor(cur))+' '+esc(fmtTime(cur.updated_at))+'</span></div>'+
+        noteBodyHtml(cur)+
+        '<div class="key-actions"><button class="btn" id="key-edit" type="button">修改重點</button></div></div>'
+      : '<div class="shared-empty">這題還沒有重點整理，歡迎補上。'+
+        '<div class="key-actions"><button class="btn" id="key-edit" type="button">新增重點</button></div></div>';
+    if(versions.length){
+      keyHtml += '<details class="key-history"><summary>修改紀錄（'+versions.length+' 版）</summary>'+
+        versions.map(function(n,i){
+          return '<div class="key-ver"><b>'+esc(keyEditor(n))+'</b>'+
+            '<span class="when">'+esc(fmtTime(n.updated_at))+'</span>'+
+            (i===0 ? '<span class="mine">現行</span>'
+                   : '<button class="btn key-restore" type="button" data-ver="'+i+'">還原此版</button>')+
+            '</div>';
+        }).join("")+'</details>';
+    }
+    keyBox.innerHTML = keyHtml;
+    var editBtn = $("key-edit");
+    if(editBtn) editBtn.addEventListener("click", function(){
+      openKeyEditor(q, cur ? cur.note : "", null);
+    });
+    Array.prototype.forEach.call(keyBox.querySelectorAll(".key-restore"),function(btn){
+      btn.addEventListener("click", function(){
+        var v = versions[+btn.getAttribute("data-ver")];
+        if(v) openKeyEditor(q, v.note, keyEditor(v));
+      });
+    });
   }
-  var others = list.filter(function(n){ return n.nickname!=="重點整理"; });
+  var others = list.filter(function(n){ return !isKeyNote(n); });
   if(!others.length){
     box.innerHTML = '<div class="shared-empty">還沒有其他人寫共用筆記，來寫第一則吧。</div>';
   } else {
@@ -770,6 +844,101 @@ function renderSharedList(q){
   if(del) del.classList.toggle("hidden", !mine);
   if(post) post.textContent = mine ? "更新我的共用筆記" : "發布共用筆記";
   if(ta && mine && !(sharedDraft.bank===BANK && sharedDraft.num===q.num)) ta.value = mine.note;
+}
+function openKeyEditor(q, initialText, restoreFrom, errMsg){
+  var cur = keyVersions(q)[0] || null;
+  var title = restoreFrom ? "還原此版重點" : (cur ? "修改重點" : "新增重點");
+  modal('<h3>'+title+' · 第 '+q.num+' 題</h3>'+
+    (restoreFrom ? '<p>將以你的暱稱，把 '+esc(restoreFrom)+' 的版本重新發布為現行重點；舊版都保留在修改紀錄。</p>' : "")+
+    '<div class="shared-form">'+
+    '<p class="key-rules">規則：每點以「・」開頭條列；末行只留一行「出處：…」；不要寫「資料來源」段（儲存時會自動移除，重複出處也只留最後一行）；與題目無關的內容寧可不寫。</p>'+
+    '<label for="key-nick">你的暱稱（必填，會公開顯示為最後修改者）</label>'+
+    '<input type="text" id="key-nick" maxlength="20" placeholder="例如：阿福" value="'+esc(S.nickname||"")+'">'+
+    '<label for="key-text">重點內容</label>'+
+    '<textarea id="key-text" class="key-textarea" placeholder="・重點一\n・重點二\n出處：…">'+esc(initialText||"")+'</textarea>'+
+    '<div class="shared-status'+(errMsg?" err":"")+'" id="key-status">'+esc(errMsg||"")+'</div>'+
+    '<div class="navrow"><button class="btn" id="key-cancel" type="button">取消</button>'+
+    '<button class="btn primary" id="key-save" type="button">儲存重點</button></div></div>');
+  $("key-cancel").addEventListener("click", closeModal);
+  $("key-save").addEventListener("click", function(){
+    var nick = ($("key-nick").value||"").trim();
+    var raw = $("key-text").value;
+    var text = cleanKeyText(raw);
+    var st = $("key-status");
+    function fail(msg, focusId){ st.textContent=msg; st.className="shared-status err";
+      if(focusId) $(focusId).focus(); }
+    if(!nick) return fail("請先填暱稱，大家才知道最後是誰修改的。","key-nick");
+    if(nick==="重點整理" || nick.indexOf("重點整理·")===0 || nick.indexOf("·")>=0)
+      return fail("暱稱不能用「重點整理」或含「·」，換一個暱稱。","key-nick");
+    if(!text) return fail("重點內容是空的，寫點內容再儲存。","key-text");
+    if(cur && text===cleanKeyText(cur.note))
+      return fail("內容與現行重點完全相同，沒有需要修改的地方。","key-text");
+    /* confirmation: replaces current version, nickname is public */
+    modal('<h3>確定發布這版重點？</h3><p>'+
+      (cur ? '將取代現行重點（最後修改：'+esc(keyEditor(cur))+' '+esc(fmtTime(cur.updated_at))+'），舊版保留在修改紀錄，可還原。'
+           : '這題目前沒有重點，將新增你寫的這版。')+
+      '<br>修改者暱稱「'+esc(nick)+'」會公開顯示在重點標題。</p>'+
+      '<div class="shared-status" id="key-status"></div>'+
+      '<div class="navrow"><button class="btn" id="key-back" type="button">返回修改</button>'+
+      '<button class="btn primary" id="key-confirm" type="button">確定發布</button></div>');
+    $("key-back").addEventListener("click", function(){
+      S.nickname = nick; save(); openKeyEditor(q, raw, restoreFrom);
+    });
+    $("key-confirm").addEventListener("click", function(){
+      publishKeyNote(q, nick, text, raw, restoreFrom);
+    });
+  });
+}
+function publishKeyNote(q, nick, text, rawDraft, restoreFrom){
+  var bankName = BANK, keyNick = "重點整理·"+nick;
+  S.nickname = nick; save();
+  var confirmBtn=$("key-confirm"), backBtn=$("key-back"), st=$("key-status");
+  if(confirmBtn) confirmBtn.disabled=true;
+  if(backBtn) backBtn.disabled=true;
+  if(st){ st.textContent="送出中…"; st.className="shared-status"; }
+  /* no-cors: confirm by reloading via JSONP, same pattern as postShared */
+  fetch(SHARED_API, {
+    method:"POST",
+    mode:"no-cors",
+    headers:{"Content-Type":"text/plain;charset=utf-8"},
+    body: JSON.stringify({bank:bankName, num:q.num, nickname:keyNick, note:text})
+  }).then(function(){
+    return loadShared(true, bankName).then(function(){ return true; },
+      function(){ return false; });
+  }).then(function(reloaded){
+    if(!reloaded){
+      /* POST went out, confirming reload failed: show own version locally */
+      if(!sharedCache[bankName]) sharedCache[bankName] = {};
+      var cur = (sharedCache[bankName][q.num] || []).filter(function(n){
+        return n.nickname !== keyNick;
+      });
+      cur.push({bank:bankName, num:q.num, nickname:keyNick,
+        note:text, updated_at:new Date().toISOString()});
+      sharedCache[bankName][q.num] = cur;
+      sharedState[bankName] = "ready";
+      if(stillOn(q, bankName)) renderSharedList(q);
+      modal('<h3>已送出</h3><p>已先顯示你的版本，同步確認稍後展開筆記按「重新載入」查看。</p>'+
+        '<div class="navrow"><button class="btn primary" id="key-done" type="button">知道了</button></div>');
+      $("key-done").addEventListener("click", closeModal);
+      return;
+    }
+    var list = (sharedCache[bankName] && sharedCache[bankName][q.num]) || [];
+    var mine = null;
+    for(var i=0;i<list.length;i++) if(list[i].nickname===keyNick) mine = list[i];
+    if(mine && mine.note===text){
+      closeModal();
+      var nickEl=$("shared-nick"); if(nickEl) nickEl.value = nick;
+      if(stillOn(q, bankName)) renderSharedList(q);
+      sharedStatus("重點已更新，最後修改者顯示為「"+nick+"」。","ok");
+    } else {
+      /* not confirmed yet: keep the draft in the editor, don't lose it */
+      if(stillOn(q, bankName)) renderSharedList(q);
+      openKeyEditor(q, rawDraft, restoreFrom,
+        "已送出，但同步還沒確認到，內容保留在這裡；稍後按「重新載入」查看，避免重複送出。");
+    }
+  }).catch(function(){
+    openKeyEditor(q, rawDraft, restoreFrom, "送出失敗，請檢查網路後再試一次，內容已保留。");
+  });
 }
 function sharedStatus(msg, cls){
   var el = $("shared-status"); if(!el) return;
