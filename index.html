@@ -196,7 +196,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/14 第2版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/14 第3版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -564,7 +564,7 @@ function noteBodyHtml(n){
   var lines = [];
   marked.split(/\n+/).forEach(function(seg){
     seg = seg.trim(); if(!seg) return;
-    if(/^[0-9]+[、．.]|^\([0-9]+\)/.test(seg) || seg.length<=42){ lines.push(seg); return; }
+    if(/^[0-9]+[、．.]|^\([0-9]+\)|^・/.test(seg) || seg.length<=42){ lines.push(seg); return; }
     seg.split(/(?<=。)/).forEach(function(x){ x=x.trim(); if(x) lines.push(x); });
   });
   if(lines.length<=1) return '<p>'+esc(text)+'</p>'+(source?'<div class="key-source">出處：'+esc(source)+'</div>':"");
