@@ -222,7 +222,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第5版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第6版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -555,8 +555,9 @@ function renderHome(keepScroll,fromRoute){
      question. Cached / in-flight loads are not re-fetched (loadShared
      handles that); after a failure, throttle retries to once per 15s so
      repeated renderHome calls don't hammer the API. */
-  if(!sharedCache[BANK] &&
-     !(sharedState[BANK]==="failed" && Date.now()-(sharedLastTry[BANK]||0)<=15000))
+  hydrateShared(BANK);
+  if(sharedCache[BANK]) maybeRefreshShared(BANK);
+  else if(!(sharedState[BANK]==="failed" && Date.now()-(sharedLastTry[BANK]||0)<=15000))
     loadShared(false).catch(function(){});
   show("view-home", keepScroll);
   if(!fromRoute) setHash("#/", firstRoute);
@@ -612,6 +613,42 @@ var sharedCache = {};        /* bank name -> {num: [ {nickname,note,updated_at},
 var sharedPromise = {};      /* bank name -> Promise */
 var sharedState = {};        /* bank name -> "loading" | "ready" | "failed" */
 var sharedLastTry = {};      /* bank name -> timestamp of last load attempt (retry throttle) */
+var sharedStoredAt = {};     /* bank name -> timestamp of localStorage snapshot */
+
+/* Persist each bank's shared notes locally so key notes show instantly on
+   reopen, even while the slow Apps Script API (~32s) is still loading.
+   Snapshot may be stale; background refresh below reconciles it. */
+function persistShared(bankName, map){
+  sharedStoredAt[bankName] = Date.now();
+  try{
+    localStorage.setItem("tcb-shared-"+bankName,
+      JSON.stringify({at:sharedStoredAt[bankName], map:map}));
+  }catch(e){ /* quota full: in-memory cache still works this session */ }
+}
+function hydrateShared(bankName){
+  if(sharedCache[bankName]) return true;
+  try{
+    var raw = localStorage.getItem("tcb-shared-"+bankName);
+    if(!raw) return false;
+    var d = JSON.parse(raw);
+    if(!d || !d.map) return false;
+    sharedCache[bankName] = d.map;
+    sharedStoredAt[bankName] = d.at || 0;
+    sharedState[bankName] = "ready";
+    return true;
+  }catch(e){ return false; }
+}
+/* Background refresh when the snapshot is older than 10 minutes; fresh
+   snapshots are left alone so reopening doesn't wait on the API.
+   Publishing and the manual reload button still force a load. */
+function maybeRefreshShared(bankName){
+  if(sharedPromise[bankName]) return;
+  if(sharedStoredAt[bankName] &&
+     Date.now()-sharedStoredAt[bankName] < 10*60*1000) return;
+  loadShared(true, bankName).then(function(){
+    if(sess && BANK===bankName) renderSharedList(curQ());
+  }).catch(function(){});
+}
 var sharedDraft = { bank:null, num:null, text:"" };
 var sharedCbSeq = 0;
 
@@ -619,8 +656,8 @@ var sharedCbSeq = 0;
    Callback name is plain alphanumeric starting with a letter: the API only
    wraps the response in JSONP for names it accepts, and a name it rejects
    comes back as bare JSON, which a script tag cannot use. Each attempt gets
-   a fresh unique name plus a cache-busting parameter, a 30s timeout (Apps
-   Script cold starts on mobile networks can be slow), and one automatic
+   a fresh unique name plus a cache-busting parameter, a 90s timeout (Apps Script responses measured ~32s;
+   cold starts on mobile networks can be slow), and one automatic
    retry before giving up. */
 function jsonpSharedOnce(url){
   return new Promise(function(resolve, reject){
@@ -628,7 +665,7 @@ function jsonpSharedOnce(url){
       Math.floor(Math.random()*1000000);
     var script = document.createElement("script");
     var settled = false;
-    var timer = setTimeout(function(){ finish(new Error("timeout")); }, 30000);
+    var timer = setTimeout(function(){ finish(new Error("timeout")); }, 90000);
     function cleanup(){
       clearTimeout(timer);
       try{ delete window[cb]; }catch(e){ window[cb] = undefined; }
@@ -664,7 +701,11 @@ function jsonpShared(url){
 var sharedReqSeq = {};       /* bank name -> latest request id */
 function loadShared(force, bankName){
   bankName = bankName || BANK;
-  if(sharedCache[bankName] && !force) return Promise.resolve(sharedCache[bankName]);
+  hydrateShared(bankName);
+  if(sharedCache[bankName] && !force){
+    maybeRefreshShared(bankName);
+    return Promise.resolve(sharedCache[bankName]);
+  }
   if(sharedPromise[bankName] && !force) return sharedPromise[bankName];
   sharedState[bankName] = "loading";
   sharedLastTry[bankName] = Date.now();
@@ -682,6 +723,7 @@ function loadShared(force, bankName){
       if(sharedReqSeq[bankName] === reqId){
         sharedCache[bankName] = map; sharedPromise[bankName] = null;
         sharedState[bankName] = "ready";
+        persistShared(bankName, map);
       }
       return sharedCache[bankName] || map;
     })
@@ -1057,7 +1099,10 @@ function bindShared(q){
      the last attempt was over 15s ago (throttled, so moving between
      questions doesn't hammer the API); otherwise show the error with a
      manual reload button right in the key-note area. */
-  if(sharedCache[bankName]){ renderSharedList(q); return; }
+  hydrateShared(bankName);
+  if(sharedCache[bankName]){
+    renderSharedList(q); maybeRefreshShared(bankName); return;
+  }
   if(sharedState[bankName]==="failed"){
     if(Date.now()-(sharedLastTry[bankName]||0)>15000){
       var kb=$("key-list");
@@ -1201,7 +1246,7 @@ function renderQ(){
     var hide = $("hide-answer").checked && rChosen===undefined;
     var opts = q.options.map(function(o,i){
       var cls="opt", mark="";
-      if(!hide && i===q.answer-1){ cls+=" correct"; mark='<span class="mark">✓ 正解 '+q.answer+'</span>'; }
+      if(!hide && i===q.answer-1){ cls+=" correct"; mark='<span class="mark">✓</span>'; }
       else if(rChosen!==undefined && i===rChosen){ cls+=" wrong"; mark='<span class="mark">✗</span>'; }
       return '<button class="'+cls+'" data-opt="'+i+'">'+
         '<span class="optnum">'+(i+1)+'</span><span>'+esc(o)+'</span>'+mark+'</button>';
