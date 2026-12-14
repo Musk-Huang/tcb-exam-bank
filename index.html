@@ -130,6 +130,11 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .shared-item .who span{color:var(--muted);font-size:.76rem}
 .shared-item .mine{color:var(--accent-ink);font-size:.72rem;font-weight:700;border:1px solid var(--accent);border-radius:999px;padding:1px 8px}
 .shared-item p{margin:0;line-height:1.65;font-size:.95rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.key-list{margin:0;padding-left:1.25em;font-size:.95rem}
+.key-list li{margin:5px 0;line-height:1.65;overflow-wrap:anywhere}
+.key-list li.key-head{list-style:none;margin-left:-1.25em;font-weight:900}
+.key-list li.key-sub{list-style:none;margin-left:.6em}
+.key-source{margin-top:8px;color:var(--muted);font-size:.85rem}
 .shared-empty{color:var(--muted);font-size:.9rem;line-height:1.65;background:var(--input);
   border:1px dashed var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
 .shared-form label{display:block;font-size:.85rem;font-weight:700;color:var(--muted);margin:12px 0 6px}
@@ -191,7 +196,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/14 版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/14 第2版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -541,6 +546,36 @@ function sharedHtml(q){
     '<button class="btn hidden" id="shared-del">刪除我的共用筆記</button>'+
     '</div><div class="shared-status" id="shared-status"></div></div></div>';
 }
+/* Key notes （重點整理） render itemized: strip the redundant 【重點】
+   prefix, break numbered points / sentences into list items, and put
+   the single 出處 line apart at the end. Other notes stay plain. */
+function noteBodyHtml(n){
+  var text = String(n.note||"").replace(/^【重點】\s*/,"");
+  if(n.nickname!=="重點整理") return '<p>'+esc(text)+'</p>';
+  var source = "";
+  var m = text.match(/\n?出處[:：]\s*([^\n]+)\s*$/);
+  if(m){ source = m[1].trim(); text = text.slice(0,m.index).trim(); }
+  var marked = text
+    .replace(/([。；])\s*(?=[0-9]+[、．.])/g,"$1\n")
+    .replace(/\s+(?=[0-9]+[、．.][^0-9])/g,"\n")
+    .replace(/([。；])\s*(?=\([0-9]+\))/g,"$1\n")
+    .replace(/\s+(?=\([0-9]+\))/g,"\n")
+    .replace(/([。；])\s*(?=[（(][一二三四五六七八九十]+[）)])/g,"$1\n");
+  var lines = [];
+  marked.split(/\n+/).forEach(function(seg){
+    seg = seg.trim(); if(!seg) return;
+    if(/^[0-9]+[、．.]|^\([0-9]+\)/.test(seg) || seg.length<=42){ lines.push(seg); return; }
+    seg.split(/(?<=。)/).forEach(function(x){ x=x.trim(); if(x) lines.push(x); });
+  });
+  if(lines.length<=1) return '<p>'+esc(text)+'</p>'+(source?'<div class="key-source">出處：'+esc(source)+'</div>':"");
+  var html = '<ul class="key-list">'+lines.map(function(line){
+    var cls = /^[（(][一二三四五六七八九十]+[）)]/.test(line) && line.length<=30 ? ' class="key-head"'
+      : /^\([0-9]+\)/.test(line) ? ' class="key-sub"' : "";
+    return '<li'+cls+'>'+esc(line)+'</li>';
+  }).join("")+'</ul>';
+  if(source) html += '<div class="key-source">出處：'+esc(source)+'</div>';
+  return html;
+}
 function renderSharedList(q){
   var box = $("shared-list"); if(!box) return;
   var list = (sharedCache[BANK] && sharedCache[BANK][q.num]) || [];
@@ -552,7 +587,7 @@ function renderSharedList(q){
       return '<div class="shared-item"><div class="who"><b>'+esc(n.nickname)+'</b>'+
         (mine?'<span class="mine">我的</span>':"")+
         '<span>'+esc(fmtTime(n.updated_at))+'</span></div>'+
-        '<p>'+esc(n.note)+'</p></div>';
+        noteBodyHtml(n)+'</div>';
     }).join("");
   }
   var mine = mySharedNote(q);
