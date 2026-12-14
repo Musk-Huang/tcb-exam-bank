@@ -148,6 +148,8 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .key-list li{margin:5px 0;line-height:1.65;overflow-wrap:anywhere}
 .key-list li.key-head{list-style:none;margin-left:-1.25em;font-weight:900}
 .key-list li.key-sub{list-style:none;margin-left:.6em}
+.key-sync{margin-top:8px;font-size:.78rem;color:var(--muted)}
+.key-sync .key-retry{margin-left:8px;padding:2px 10px;font-size:.78rem}
 .key-source{margin-top:8px;color:var(--muted);font-size:.85rem}
 .key-actions{display:flex;justify-content:flex-end;margin-top:8px}
 .key-actions .btn{flex:none;min-height:2.25rem;font-size:.82rem;padding:0 14px}
@@ -222,7 +224,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第6版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第7版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -519,7 +521,7 @@ function renderHome(keepScroll,fromRoute){
     });
   });
   $("foot-source").textContent = "題庫來源：存匯 450 題 · 授信 1,135 題 · 外匯 450 題 · 理財 450 題 · 其他 515 題（共 3,000 題）· "+
-    "個人記錄只存在這台裝置，換手機或清除瀏覽器資料會遺失；共用筆記存在共用資料庫";
+    "個人記錄只存在這台裝置，換手機或清除瀏覽器資料會遺失；重點筆記可由同事更新";
   var ji = $("jump-input"); ji.min = firstNum; ji.max = lastNum;
   ji.placeholder = firstNum+"–"+lastNum;
   $("wrong-title").textContent = "錯題本 · "+BANK;
@@ -555,6 +557,7 @@ function renderHome(keepScroll,fromRoute){
      question. Cached / in-flight loads are not re-fetched (loadShared
      handles that); after a failure, throttle retries to once per 15s so
      repeated renderHome calls don't hammer the API. */
+  loadSnapshot(BANK);
   hydrateShared(BANK);
   if(sharedCache[BANK]) maybeRefreshShared(BANK);
   else if(!(sharedState[BANK]==="failed" && Date.now()-(sharedLastTry[BANK]||0)<=15000))
@@ -585,14 +588,13 @@ function startSession(mode, list, startIdx, savedAnswers, fromRoute){
 function curQ(){ return QUESTIONS[sess.list[sess.idx]]; }
 
 function noteHtml(q){
-  /* 重點整理 stays visible; the write-a-note forms and everyone else's
-     notes fold away so the question screen stays short */
+  /* 重點整理 stays visible; the personal note folds away */
   return sharedKeyHtml(q)+
-    '<details class="notes-fold"><summary>我的筆記與共用筆記'+
-    (B().notes[q.num]?'（已有我的筆記）':'')+' · 點開寫筆記／看大家的</summary>'+
+    '<details class="notes-fold"><summary>我的筆記'+
+    (B().notes[q.num]?'（已有我的筆記）':'')+' · 點開寫</summary>'+
     '<div class="notebox"><label for="note">我的筆記（只存在這台裝置）</label>'+
     '<textarea id="note" placeholder="寫下口訣、易錯點或法規重點…">'+esc(B().notes[q.num]||"")+'</textarea>'+
-    '<div class="saved" id="note-saved"></div></div>'+sharedHtml(q)+'</details>';
+    '<div class="saved" id="note-saved"></div></div></details>';
 }
 function bindNote(q){
   var ta = $("note"); if(!ta) return;
@@ -614,6 +616,34 @@ var sharedPromise = {};      /* bank name -> Promise */
 var sharedState = {};        /* bank name -> "loading" | "ready" | "failed" */
 var sharedLastTry = {};      /* bank name -> timestamp of last load attempt (retry throttle) */
 var sharedStoredAt = {};     /* bank name -> timestamp of localStorage snapshot */
+var snapPromise = {};        /* bank name -> Promise for keynotes-<id>.js */
+/* Default key notes are the original matched snapshot shipped as
+   keynotes-<bankId>.js next to this page: they render immediately,
+   without waiting for the slow Apps Script API. Colleague edits
+   (重點整理·暱稱) are fetched in the background and, when newer,
+   replace the snapshot version on screen. */
+function loadSnapshot(bankName){
+  bankName = bankName || BANK;
+  if(window.KEY_SNAPSHOT && window.KEY_SNAPSHOT[bankName])
+    return Promise.resolve(window.KEY_SNAPSHOT[bankName]);
+  if(snapPromise[bankName]) return snapPromise[bankName];
+  var bk = null;
+  BANKS.forEach(function(b){ if(b.name===bankName) bk=b; });
+  if(!bk) return Promise.resolve(null);
+  snapPromise[bankName] = new Promise(function(resolve){
+    var script = document.createElement("script");
+    script.src = "keynotes-"+bk.id+".js";
+    script.onload = function(){
+      resolve((window.KEY_SNAPSHOT||{})[bankName] || null); };
+    script.onerror = function(){ snapPromise[bankName]=null; resolve(null); };
+    document.head.appendChild(script);
+  });
+  return snapPromise[bankName];
+}
+function snapshotNote(q){
+  var m = (window.KEY_SNAPSHOT||{})[BANK];
+  return m ? (m[q.num] || m[String(q.num)] || null) : null;
+}
 
 /* Persist each bank's shared notes locally so key notes show instantly on
    reopen, even while the slow Apps Script API (~32s) is still loading.
@@ -649,7 +679,6 @@ function maybeRefreshShared(bankName){
     if(sess && BANK===bankName) renderSharedList(curQ());
   }).catch(function(){});
 }
-var sharedDraft = { bank:null, num:null, text:"" };
 var sharedCbSeq = 0;
 
 /* Apps Script has no CORS headers, so read via JSONP (script tag) instead of fetch.
@@ -759,7 +788,13 @@ function keyEditor(n){
 }
 function keyVersions(q){
   var list = (sharedCache[BANK] && sharedCache[BANK][q.num]) || [];
-  return list.filter(isKeyNote).slice().sort(function(a,b){
+  var versions = list.filter(isKeyNote).slice();
+  /* snapshot original stands in until/unless the API returns its own
+     original row; colleague versions (with timestamps) sort above it */
+  var snap = snapshotNote(q);
+  if(snap && !versions.some(function(n){ return n.nickname==="重點整理"; }))
+    versions.push({nickname:"重點整理", note:snap, updated_at:"", snapshot:true});
+  return versions.sort(function(a,b){
     var ta=new Date(a.updated_at).getTime(), tb=new Date(b.updated_at).getTime();
     if(!isNaN(ta) && !isNaN(tb) && ta!==tb) return tb-ta;
     return String(b.updated_at||"").localeCompare(String(a.updated_at||""));
@@ -783,35 +818,11 @@ function cleanKeyText(text){
   });
   return out.join("\n").replace(/\n{3,}/g,"\n\n").trim();
 }
-function mySharedNote(q){
-  var list = (sharedCache[BANK] && sharedCache[BANK][q.num]) || [];
-  for(var i=0;i<list.length;i++)
-    if(S.nickname && !isKeyNote(list[i]) && list[i].nickname===S.nickname) return list[i];
-  return null;
-}
 function sharedKeyHtml(q){
-  var initial = sharedCache[BANK] ? "" :
-    (sharedState[BANK]==="failed"
-      ? '<div class="shared-empty">共用筆記暫時載入不到，不影響作答；想看時展開下方筆記按「重新載入」。</div>'
-      : '<div class="shared-empty">載入重點整理中…</div>');
+  var initial = (snapshotNote(q) || sharedCache[BANK]) ? ""
+    : '<div class="shared-empty">載入重點整理中…</div>';
   return '<div class="sharedbox" style="border-top:none;padding-top:4px;margin-top:10px">'+
     '<div id="key-list">'+initial+'</div></div>';
-}
-function sharedHtml(q){
-  var draft = (sharedDraft.bank===BANK && sharedDraft.num===q.num) ? sharedDraft.text : "";
-  return '<div class="sharedbox"><div class="shared-head"><h3>共用筆記</h3>'+
-    '<button class="btn" id="shared-reload" type="button">重新載入</button></div>'+
-    '<p class="hint">大家都看得到，寫下口訣、易錯點或補充說明，互相幫忙。用同一個暱稱就能修改或刪除自己寫的那則。重點整理可在上方按「修改重點」共同維護，會留下最後修改者。</p>'+
-    '<div id="shared-list"></div>'+
-    '<div class="shared-form">'+
-    '<label for="shared-nick">暱稱</label>'+
-    '<input type="text" id="shared-nick" maxlength="20" placeholder="例如：阿福" value="'+esc(S.nickname||"")+'">'+
-    '<label for="shared-text">我的共用筆記</label>'+
-    '<textarea id="shared-text" placeholder="寫給大家看的重點…">'+esc(draft)+'</textarea>'+
-    '<div class="shared-actions">'+
-    '<button class="btn primary" id="shared-post">發布共用筆記</button>'+
-    '<button class="btn hidden" id="shared-del">刪除我的共用筆記</button>'+
-    '</div><div class="shared-status" id="shared-status"></div></div></div>';
 }
 /* Key notes （重點整理） render itemized: strip the redundant 【重點】
    prefix, break numbered points / sentences into list items, and put
@@ -844,57 +855,53 @@ function noteBodyHtml(n){
   return html;
 }
 function renderSharedList(q){
-  var box = $("shared-list"); if(!box) return;
-  var list = (sharedCache[BANK] && sharedCache[BANK][q.num]) || [];
-  var keyBox = $("key-list");
-  if(keyBox){
-    var versions = keyVersions(q), cur = versions[0] || null;
-    var keyHtml = cur
-      ? '<div class="shared-item"><div class="who"><b>重點整理</b>'+
-        '<span>最後修改：'+esc(keyEditor(cur))+' '+esc(fmtTime(cur.updated_at))+'</span></div>'+
-        noteBodyHtml(cur)+
-        '<div class="key-actions"><button class="btn" id="key-edit" type="button">修改重點</button></div></div>'
-      : '<div class="shared-empty">這題還沒有重點整理，歡迎補上。'+
-        '<div class="key-actions"><button class="btn" id="key-edit" type="button">新增重點</button></div></div>';
-    if(versions.length){
-      keyHtml += '<details class="key-history"><summary>修改紀錄（'+versions.length+' 版）</summary>'+
-        versions.map(function(n,i){
-          return '<div class="key-ver"><b>'+esc(keyEditor(n))+'</b>'+
-            '<span class="when">'+esc(fmtTime(n.updated_at))+'</span>'+
-            (i===0 ? '<span class="mine">現行</span>'
-                   : '<button class="btn key-restore" type="button" data-ver="'+i+'">還原此版</button>')+
-            '</div>';
-        }).join("")+'</details>';
-    }
-    keyBox.innerHTML = keyHtml;
-    var editBtn = $("key-edit");
-    if(editBtn) editBtn.addEventListener("click", function(){
-      openKeyEditor(q, cur ? cur.note : "", null);
-    });
-    Array.prototype.forEach.call(keyBox.querySelectorAll(".key-restore"),function(btn){
-      btn.addEventListener("click", function(){
-        var v = versions[+btn.getAttribute("data-ver")];
-        if(v) openKeyEditor(q, v.note, keyEditor(v));
-      });
-    });
+  var keyBox = $("key-list"); if(!keyBox) return;
+  var versions = keyVersions(q), cur = versions[0] || null;
+  var keyHtml = cur
+    ? '<div class="shared-item"><div class="who"><b>重點整理</b>'+
+      '<span>最後修改：'+esc(keyEditor(cur))+
+      (cur.updated_at ? ' '+esc(fmtTime(cur.updated_at)) : '')+'</span></div>'+
+      noteBodyHtml(cur)+
+      '<div class="key-actions"><button class="btn" id="key-edit" type="button">修改重點</button></div></div>'
+    : '<div class="shared-empty">這題還沒有重點整理，歡迎補上。'+
+      '<div class="key-actions"><button class="btn" id="key-edit" type="button">新增重點</button></div></div>';
+  if(versions.length){
+    keyHtml += '<details class="key-history"><summary>修改紀錄（'+versions.length+' 版）</summary>'+
+      versions.map(function(n,i){
+        return '<div class="key-ver"><b>'+esc(keyEditor(n))+'</b>'+
+          '<span class="when">'+esc(fmtTime(n.updated_at))+'</span>'+
+          (i===0 ? '<span class="mine">現行</span>'
+                 : '<button class="btn key-restore" type="button" data-ver="'+i+'">還原此版</button>')+
+          '</div>';
+      }).join("")+'</details>';
   }
-  var others = list.filter(function(n){ return !isKeyNote(n); });
-  if(!others.length){
-    box.innerHTML = '<div class="shared-empty">還沒有其他人寫共用筆記，來寫第一則吧。</div>';
-  } else {
-    box.innerHTML = others.map(function(n){
-      var mine = S.nickname && n.nickname===S.nickname;
-      return '<div class="shared-item"><div class="who"><b>'+esc(n.nickname)+'</b>'+
-        (mine?'<span class="mine">我的</span>':"")+
-        '<span>'+esc(fmtTime(n.updated_at))+'</span></div>'+
-        noteBodyHtml(n)+'</div>';
-    }).join("");
-  }
-  var mine = mySharedNote(q);
-  var del = $("shared-del"), post = $("shared-post"), ta = $("shared-text");
-  if(del) del.classList.toggle("hidden", !mine);
-  if(post) post.textContent = mine ? "更新我的共用筆記" : "發布共用筆記";
-  if(ta && mine && !(sharedDraft.bank===BANK && sharedDraft.num===q.num)) ta.value = mine.note;
+  /* background sync of colleague edits never blocks the snapshot:
+     only a faint hint, with retry when it failed */
+  if(sharedState[BANK]==="loading")
+    keyHtml += '<div class="key-sync">同步同事更新中…</div>';
+  else if(sharedState[BANK]==="failed")
+    keyHtml += '<div class="key-sync">同事更新同步失敗，顯示原始重點。'+
+      '<button class="btn key-retry" id="key-retry" type="button">重試同步</button></div>';
+  keyBox.innerHTML = keyHtml;
+  var editBtn = $("key-edit");
+  if(editBtn) editBtn.addEventListener("click", function(){
+    openKeyEditor(q, cur ? cur.note : "", null);
+  });
+  Array.prototype.forEach.call(keyBox.querySelectorAll(".key-restore"),function(btn){
+    btn.addEventListener("click", function(){
+      var v = versions[+btn.getAttribute("data-ver")];
+      if(v) openKeyEditor(q, v.note, keyEditor(v));
+    });
+  });
+  var retryBtn = $("key-retry");
+  if(retryBtn) retryBtn.addEventListener("click", function(){
+    retryBtn.disabled = true;
+    loadShared(true, BANK).then(function(){
+      if(stillOn(q, BANK)) renderSharedList(q);
+    }).catch(function(){
+      if(stillOn(q, BANK)) renderSharedList(q);
+    });
+  });
 }
 function openKeyEditor(q, initialText, restoreFrom, errMsg){
   var cur = keyVersions(q)[0] || null;
@@ -947,7 +954,7 @@ function publishKeyNote(q, nick, text, rawDraft, restoreFrom){
   if(confirmBtn) confirmBtn.disabled=true;
   if(backBtn) backBtn.disabled=true;
   if(st){ st.textContent="送出中…"; st.className="shared-status"; }
-  /* no-cors: confirm by reloading via JSONP, same pattern as postShared */
+  /* no-cors: confirm by reloading via JSONP in the background */
   fetch(SHARED_API, {
     method:"POST",
     mode:"no-cors",
@@ -968,7 +975,7 @@ function publishKeyNote(q, nick, text, rawDraft, restoreFrom){
       sharedCache[bankName][q.num] = cur;
       sharedState[bankName] = "ready";
       if(stillOn(q, bankName)) renderSharedList(q);
-      modal('<h3>已送出</h3><p>已先顯示你的版本，同步確認稍後展開筆記按「重新載入」查看。</p>'+
+      modal('<h3>已送出</h3><p>已先顯示你的版本，同步確認稍後重新整理頁面查看。</p>'+
         '<div class="navrow"><button class="btn primary" id="key-done" type="button">知道了</button></div>');
       $("key-done").addEventListener("click", closeModal);
       return;
@@ -978,168 +985,37 @@ function publishKeyNote(q, nick, text, rawDraft, restoreFrom){
     for(var i=0;i<list.length;i++) if(list[i].nickname===keyNick) mine = list[i];
     if(mine && mine.note===text){
       closeModal();
-      var nickEl=$("shared-nick"); if(nickEl) nickEl.value = nick;
       if(stillOn(q, bankName)) renderSharedList(q);
-      sharedStatus("重點已更新，最後修改者顯示為「"+nick+"」。","ok");
     } else {
       /* not confirmed yet: keep the draft in the editor, don't lose it */
       if(stillOn(q, bankName)) renderSharedList(q);
       openKeyEditor(q, rawDraft, restoreFrom,
-        "已送出，但同步還沒確認到，內容保留在這裡；稍後按「重新載入」查看，避免重複送出。");
+        "已送出，但同步還沒確認到，內容保留在這裡；稍後重新整理頁面查看，避免重複送出。");
     }
   }).catch(function(){
     openKeyEditor(q, rawDraft, restoreFrom, "送出失敗，請檢查網路後再試一次，內容已保留。");
   });
 }
-function sharedStatus(msg, cls){
-  var el = $("shared-status"); if(!el) return;
-  el.textContent = msg; el.className = "shared-status"+(cls?" "+cls:"");
-}
-function postShared(q, noteText, doneMsg){
-  var nick = ($("shared-nick").value||"").trim();
-  if(!nick){ sharedStatus("請先填暱稱，大家才知道是誰寫的。","err"); $("shared-nick").focus(); return; }
-  S.nickname = nick; save();
-  var bankName = BANK;
-  var post=$("shared-post"), del=$("shared-del");
-  post.disabled = true; if(del) del.disabled = true;
-  sharedStatus("送出中…","");
-  /* no-cors: the response is opaque, so confirm by reloading via JSONP. */
-  fetch(SHARED_API, {
-    method:"POST",
-    mode:"no-cors",
-    headers:{"Content-Type":"text/plain;charset=utf-8"},
-    body: JSON.stringify({bank:bankName, num:q.num, nickname:nick, note:noteText})
-  }).then(function(){
-    return loadShared(true, bankName).then(function(){ return true; },
-      function(){ return false; });
-  }).then(function(reloaded){
-    if(!reloaded){
-      /* The POST went out but the confirming reload failed. Show the note
-         from the local cache right away instead of reporting failure for a
-         publish that may well have saved; a later reload reconciles it. */
-      if(!sharedCache[bankName]) sharedCache[bankName] = {};
-      var cur = (sharedCache[bankName][q.num] || []).filter(function(n){
-        return n.nickname !== nick;
-      });
-      if(noteText) cur.push({bank:bankName, num:q.num, nickname:nick,
-        note:noteText, updated_at:new Date().toISOString()});
-      sharedCache[bankName][q.num] = cur;
-      sharedState[bankName] = "ready";
-      sharedDraft = {bank:null, num:null, text:""};
-      if(!stillOn(q, bankName)) return;
-      renderSharedList(q);
-      if(!noteText){ var ta0=$("shared-text"); if(ta0) ta0.value=""; }
-      sharedStatus(doneMsg+"（同步顯示稍後按「重新載入」確認）","ok");
-      return;
-    }
-    var list = (sharedCache[bankName] && sharedCache[bankName][q.num]) || [];
-    var mine = null;
-    for(var i=0;i<list.length;i++) if(list[i].nickname===nick) mine = list[i];
-    var confirmed = noteText ? (mine && mine.note===noteText) : !mine;
-    if(confirmed) sharedDraft = {bank:null, num:null, text:""};
-    else sharedDraft = {bank:bankName, num:q.num, text:noteText};
-    if(!stillOn(q, bankName)) return;
-    renderSharedList(q);
-    if(!noteText){ var ta=$("shared-text"); if(ta) ta.value=""; }
-    if(confirmed) sharedStatus(doneMsg,"ok");
-    else sharedStatus("已送出，同步還沒確認到，稍後按「重新載入」查看。","");
-  }).catch(function(){
-    /* The POST itself failed; keep the draft text so nothing is lost. */
-    sharedDraft = {bank:bankName, num:q.num, text:noteText};
-    if(stillOn(q, bankName) && sharedCache[bankName]) renderSharedList(q);
-    sharedStatus("送出失敗，請檢查網路後再試一次。","err");
-  }).then(function(){
-    var p=$("shared-post"), d2=$("shared-del");
-    if(p) p.disabled=false; if(d2) d2.disabled=false;
-  });
-}
 function bindShared(q){
-  var nickEl=$("shared-nick"), ta=$("shared-text");
-  if(!nickEl || !ta) return;
-  nickEl.addEventListener("input", function(){
-    S.nickname = nickEl.value.trim(); save();
-    if(sharedCache[BANK]) renderSharedList(q);
-  });
-  ta.addEventListener("input", function(){
-    sharedDraft = {bank:BANK, num:q.num, text:ta.value};
-  });
-  $("shared-post").addEventListener("click", function(){
-    var text = ta.value.trim();
-    if(!text){ sharedStatus("筆記是空的，寫點內容再發布。","err"); ta.focus(); return; }
-    postShared(q, text, "已發布，大家都看得到了 ✓");
-  });
-  $("shared-del").addEventListener("click", function(){
-    modal('<h3>刪除我的共用筆記？</h3><p>第 '+q.num+' 題你寫的共用筆記會從共用資料庫移除，大家就看不到了。</p>'+
-      '<div class="navrow"><button class="btn" id="m-cancel">取消</button>'+
-      '<button class="btn primary" id="m-ok">確定刪除</button></div>');
-    $("m-cancel").addEventListener("click", closeModal);
-    $("m-ok").addEventListener("click", function(){
-      closeModal(); postShared(q, "", "已刪除你的共用筆記。");
-    });
-  });
   var bankName = BANK;
-  var reloadBtn = $("shared-reload");
-  if(reloadBtn) reloadBtn.addEventListener("click", function(){
-    reloadBtn.disabled = true;
-    var box=$("key-list");
-    if(box && !sharedCache[bankName])
-      box.innerHTML='<div class="shared-empty">載入共用筆記中…</div>';
-    loadShared(true, bankName).then(function(){
-      if(stillOn(q, bankName)){ renderSharedList(q); sharedStatus("共用筆記已更新。","ok"); }
-    }).catch(function(){
-      if(stillOn(q, bankName)){
-        if(sharedCache[bankName]) renderSharedList(q); else showSharedError(q);
-        sharedStatus("重新載入失敗，請檢查網路後再試。","err");
-      }
-    }).then(function(){
-      var b=$("shared-reload"); if(b) b.disabled=false;
-    });
+  /* snapshot first: render whatever we already have (snapshot original
+     and/or cached colleague edits) immediately */
+  renderSharedList(q);
+  loadSnapshot(bankName).then(function(){
+    if(stillOn(q, bankName)) renderSharedList(q);
   });
-  /* Use the cache once loaded. If an earlier load failed, auto-retry when
-     the last attempt was over 15s ago (throttled, so moving between
-     questions doesn't hammer the API); otherwise show the error with a
-     manual reload button right in the key-note area. */
+  /* then sync colleague edits in the background; failure only shows
+     the faint retry hint, the snapshot stays on screen */
   hydrateShared(bankName);
-  if(sharedCache[bankName]){
-    renderSharedList(q); maybeRefreshShared(bankName); return;
-  }
-  if(sharedState[bankName]==="failed"){
-    if(Date.now()-(sharedLastTry[bankName]||0)>15000){
-      var kb=$("key-list");
-      if(kb) kb.innerHTML='<div class="shared-empty">載入重點整理中…</div>';
-      loadShared(true, bankName).then(function(){
-        if(stillOn(q, bankName)) renderSharedList(q);
-      }).catch(function(){
-        if(stillOn(q, bankName) && !sharedCache[bankName]) showSharedError(q);
-      });
-    } else showSharedError(q);
-    return;
-  }
-  loadShared(false, bankName).then(function(){
+  if(sharedCache[bankName]){ renderSharedList(q); maybeRefreshShared(bankName); return; }
+  if(sharedState[bankName]==="failed" &&
+     Date.now()-(sharedLastTry[bankName]||0)<=15000){ renderSharedList(q); return; }
+  loadShared(sharedState[bankName]==="failed", bankName).then(function(){
     if(stillOn(q, bankName)) renderSharedList(q);
   }).catch(function(){
-    if(stillOn(q, bankName) && !sharedCache[bankName]) showSharedError(q);
+    if(stillOn(q, bankName)) renderSharedList(q);
   });
-}
-function showSharedError(q){
-  var bankName = BANK;
-  var box=$("key-list"); if(box){
-    box.innerHTML = '<div class="shared-empty">共用筆記暫時載入不到，不影響作答。'+
-      '<div class="key-actions"><button class="btn" id="key-reload" type="button">重新載入重點</button></div></div>';
-    var btn=$("key-reload");
-    if(btn) btn.addEventListener("click", function(){
-      btn.disabled = true;
-      box.innerHTML = '<div class="shared-empty">載入重點整理中…</div>';
-      loadShared(true, bankName).then(function(){
-        if(stillOn(q, bankName)) renderSharedList(q);
-      }).catch(function(){
-        if(stillOn(q, bankName)){
-          if(sharedCache[bankName]) renderSharedList(q); else showSharedError(q);
-        }
-      });
-    });
-  }
-  var box2=$("shared-list"); if(box2) box2.innerHTML="";
+  renderSharedList(q);
 }
 
 /* ---------- problem report / improvement suggestion ----------
@@ -1282,7 +1158,7 @@ function renderQ(){
       /* Notes (personal + shared) stay hidden until an answer is chosen,
          so they can't give the answer away during practice. */
       (answered ? noteHtml(q)
-                : '<div class="feedback" style="background:var(--chip);color:var(--muted)">選了答案後，才會顯示我的筆記與共用筆記。</div>')+
+                : '<div class="feedback" style="background:var(--chip);color:var(--muted)">選了答案後，才會顯示重點與我的筆記。</div>')+
       '</div>'+
       '<div class="navrow"><button class="btn" id="q-prev" '+(sess.idx===0?"disabled":"")+'>‹ 上一題</button>'+
       '<button class="btn primary" id="q-next" '+(answered?"":"disabled")+'>'+
@@ -1604,7 +1480,7 @@ $("btn-export").addEventListener("click",function(){
   setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
 });
 $("btn-reset").addEventListener("click",function(){
-  modal('<h3>清除全部紀錄？</h3><p>五類題庫的閱讀進度、練習進度、錯題與個人筆記都會從這台裝置刪除，無法復原（共用筆記在共用資料庫，不受影響）。建議先匯出備份。</p>'+
+  modal('<h3>清除全部紀錄？</h3><p>五類題庫的閱讀進度、練習進度、錯題與個人筆記都會從這台裝置刪除，無法復原（同事更新的重點不受影響）。建議先匯出備份。</p>'+
     '<div class="navrow"><button class="btn" id="m-cancel">取消</button>'+
     '<button class="btn primary" id="m-ok">確定清除</button></div>');
   $("m-cancel").addEventListener("click",closeModal);
