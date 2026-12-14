@@ -35,51 +35,46 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 
 /* header */
 .hero{background:linear-gradient(150deg,var(--navy2),var(--navy));color:#eef3fa;border-radius:20px;
-  padding:22px 20px 18px;box-shadow:var(--shadow)}
+  padding:18px 16px 16px;box-shadow:var(--shadow)}
 .hero .tag{display:inline-block;font-size:.78rem;font-weight:700;letter-spacing:.14em;color:#f0c877;
   border:1px solid rgba(240,200,119,.5);border-radius:999px;padding:3px 10px}
-.hero h1{font-family:"Noto Serif TC",serif;font-size:1.65rem;margin:12px 0 4px;line-height:1.3}
-.hero p{margin:0;color:#b9c9de;font-size:.92rem;line-height:1.6}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px}
-.stat{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:10px 6px;text-align:center}
-.stat b{display:block;font-size:1.25rem;line-height:1.2}
+.hero h1{font-family:"Noto Serif TC",serif;font-size:1.4rem;margin:10px 0 2px;line-height:1.3}
+.hero p{margin:10px 2px 0;color:#b9c9de;font-size:.85rem;line-height:1.5}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:12px}
+.stat{background:rgba(255,255,255,.07);border-radius:12px;padding:8px 2px;text-align:center}
+.stat b{display:block;font-size:1.05rem;line-height:1.25}
 .stat span{font-size:.74rem;color:#b9c9de}
-.bar{height:8px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden;margin-top:14px}
+.bar{height:6px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden;margin-top:12px}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,#e0aa4e,#f0c877);border-radius:99px;transition:width .4s}
 .bar-label{display:flex;justify-content:space-between;font-size:.8rem;color:#b9c9de;margin-top:6px}
 
-/* bank picker */
-.bankpick{margin-top:16px}
-.bankpick-label{font-weight:900;font-size:.95rem;margin-bottom:10px}
-.banks{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
-@media(max-width:560px){.banks{grid-template-columns:1fr 1fr}.bank:last-child{grid-column:span 2}}
-.bank{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:14px 10px;
-  color:var(--ink);text-align:center;box-shadow:var(--shadow)}
-.bank b{display:block;font-size:1.05rem}
-.bank span{display:block;color:var(--muted);font-size:.78rem;margin-top:3px;line-height:1.5}
-.bank.sel{background:var(--navy2);border-color:var(--navy2);color:#fff}
-.bank.sel span{color:#b9c9de}
+/* bank picker: one row of switcher chips inside the hero, switching
+   updates the page in place without moving the scroll position */
+.banks{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:14px}
+.bank{background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.16);border-radius:12px;
+  padding:10px 2px;color:#dbe7f5;text-align:center}
+.bank b{display:block;font-size:.98rem}
+.bank.sel{background:#f0c877;border-color:#f0c877;color:#12263f}
 
 /* mode cards */
-.modes{display:grid;gap:12px;margin-top:16px}
-@media(min-width:560px){.modes{grid-template-columns:1fr 1fr}}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 .mode{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:18px;
-  padding:18px;box-shadow:var(--shadow);color:var(--ink);display:block;width:100%}
+  padding:14px;box-shadow:var(--shadow);color:var(--ink);display:block;width:100%}
 .mode:active{transform:scale(.99)}
-.mode .ic{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;margin-bottom:10px}
+.mode .ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;margin-bottom:8px}
 .mode .ic svg{width:24px;height:24px}
-.mode h2{margin:0 0 4px;font-size:1.12rem}
-.mode p{margin:0;color:var(--muted);font-size:.88rem;line-height:1.55}
-.mode .meta{margin-top:10px;font-size:.82rem;font-weight:700;color:var(--accent-ink)}
+.mode h2{margin:0 0 3px;font-size:1.04rem}
+.mode p{margin:0;color:var(--muted);font-size:.8rem;line-height:1.5}
+.mode .meta{margin-top:8px;font-size:.8rem;font-weight:700;color:var(--accent-ink)}
 .ic-read{background:#e3ecfa;color:#1b4f9c}.ic-practice{background:#fdeed3;color:#9a6700}
 .ic-random{background:#e2f2e8;color:#177245}.ic-wrong{background:#fbe7e5;color:#b3261e}
 @media (prefers-color-scheme:dark){
   .ic-read{background:#1c3a66;color:#9cc2f5}.ic-practice{background:#4a380f;color:#f0c877}
   .ic-random{background:#123524;color:#5fc98d}.ic-wrong{background:#3d1a18;color:#f08a84}
 }
-.suggest{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:18px;
-  padding:18px;box-shadow:var(--shadow)}
-.suggest h2{margin:0 0 4px;font-size:1.12rem}
+.suggest{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:18px;
+  padding:14px 18px;box-shadow:var(--shadow)}
+.suggest summary{font-weight:900;font-size:1rem;cursor:pointer;padding:4px 0}
 .suggest .hint{margin:0;color:var(--muted);font-size:.88rem;line-height:1.6}
 .suggest .shared-actions .btn{min-height:2.75rem}
 .foot{margin-top:22px;color:var(--muted);font-size:.82rem;line-height:1.7;text-align:center}
@@ -148,6 +143,8 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .shared-status{font-size:.82rem;color:var(--muted);min-height:1.2rem;margin-top:8px;line-height:1.5}
 .shared-status.ok{color:var(--good)} .shared-status.err{color:var(--bad)}
 .navrow{display:flex;gap:10px;margin-top:16px}
+#session-body .navrow{position:sticky;bottom:calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:5}
+#session-body .navrow .btn{min-height:3.25rem;box-shadow:0 6px 18px rgba(18,38,63,.22)}
 .btn{flex:1;border-radius:14px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);
   font-weight:700;padding:0 16px;box-shadow:var(--shadow)}
 .btn.primary{background:var(--navy2);border-color:var(--navy2);color:#fff}
@@ -196,27 +193,22 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
     <div class="hero">
       <span class="tag">試用版 · 五類題庫共 3,000 題</span>
       <h1>TCB襄理考試題庫</h1>
+      <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
       <div class="stats">
-        <div class="stat"><b id="st-read">0</b><span>已閱讀</span></div>
+        <div class="stat"><b id="st-read">0</b><span>閱讀進度</span></div>
         <div class="stat"><b id="st-answered">0</b><span>已作答</span></div>
         <div class="stat"><b id="st-acc">—</b><span>正確率</span></div>
-        <div class="stat"><b id="st-wrong">0</b><span>錯題</span></div>
+        <div class="stat"><b id="st-wrong">0</b><span>錯題本</span></div>
       </div>
       <div class="bar"><i id="read-bar" style="width:0%"></i></div>
-      <div class="bar-label"><span>閱讀進度</span><span id="read-label">0 / 450 題</span></div>
-    </div>
-
-    <div class="bankpick">
-      <div class="bankpick-label">選擇題庫</div>
-      <div class="banks" id="banks"></div>
     </div>
 
     <div class="modes">
       <button class="mode" id="go-read">
         <span class="ic ic-read"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg></span>
         <h2>閱讀模式</h2>
-        <p>依題號逐題閱讀，答案直接顯示，每題下方可做筆記。</p>
+        <p>依題號閱讀，答案直接顯示，可做筆記。</p>
         <div class="meta" id="meta-read">依檔案題號開始</div>
       </button>
       <button class="mode" id="go-practice">
@@ -234,13 +226,13 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
       <button class="mode" id="go-wrong">
         <span class="ic ic-wrong"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg></span>
         <h2 id="wrong-title">錯題本</h2>
-        <p>練習與測驗答錯的題目自動收集，答對後自動移除。</p>
+        <p>答錯自動收集，答對後自動移除。</p>
         <div class="meta" id="meta-wrong">目前沒有錯題</div>
       </button>
     </div>
 
-    <div class="suggest">
-      <h2>改善建議</h2>
+    <details class="suggest">
+      <summary>改善建議</summary>
       <p class="hint">操作不順、想要新功能，或任何想法，都歡迎寫下來送出，我們會彙整參考。</p>
       <div class="shared-form">
         <label for="suggest-nick">暱稱（可留空，匿名送出）</label>
@@ -252,7 +244,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
         </div>
         <div class="shared-status" id="suggest-status"></div>
       </div>
-    </div>
+    </details>
 
     <div class="foot">
       <span id="foot-source"></span><br>
@@ -350,9 +342,9 @@ function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} 
 function $(id){ return document.getElementById(id); }
 function esc(t){ return String(t==null?"":t).replace(/[&<>"']/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
-function show(id){
+function show(id, keepScroll){
   ["view-home","view-session","view-wrong"].forEach(function(v){ $(v).classList.toggle("hidden", v!==id); });
-  window.scrollTo(0,0);
+  if(!keepScroll) window.scrollTo(0,0);
 }
 function modal(html){
   $("modal-root").innerHTML = '<div class="overlay"><div class="sheet" role="dialog" aria-modal="true">'+html+'</div></div>';
@@ -360,37 +352,34 @@ function modal(html){
 function closeModal(){ $("modal-root").innerHTML=""; }
 
 /* ---------- home ---------- */
-function renderHome(){
+function renderHome(keepScroll){
   var firstNum = QUESTIONS[0].num, lastNum = QUESTIONS[TOTAL-1].num;
-  $("hero-desc").textContent = "目前題庫："+BANK+"（第 "+firstNum+"–"+lastNum+" 題，共 "+TOTAL.toLocaleString()+" 題），含答案。"+
-    "答題進度、錯題與個人筆記記錄在你這支手機，五類題庫各自獨立；每題下方的「共用筆記」則回存共用資料庫，大家都看得到、一起補充。";
+  $("hero-desc").textContent = BANK+" · 共 "+TOTAL.toLocaleString()+" 題 · 第 "+firstNum+"–"+lastNum+" 題";
   $("banks").innerHTML = BANKS.map(function(bk,i){
-    var st = S.banks[bk.id];
-    var rc = Object.keys(st.readSeen).length, wc = Object.keys(st.wrong).length;
-    return '<button class="bank'+(i===curBank?" sel":"")+'" data-bank="'+i+'" aria-pressed="'+(i===curBank)+'">'+
-      '<b>'+bk.name+'</b><span>'+bk.questions.length.toLocaleString()+' 題 · 第 '+bk.questions[0].num+'–'+bk.questions[bk.questions.length-1].num+' 題</span>'+
-      '<span>'+(rc||wc ? "已讀 "+rc+" · 錯題 "+wc : "尚未開始")+'</span></button>';
+    return '<button class="bank'+(i===curBank?" sel":"")+'" data-bank="'+i+'" aria-pressed="'+(i===curBank)+'" aria-label="'+bk.name+'">'+
+      '<b>'+bk.short+'</b></button>';
   }).join("");
   Array.prototype.forEach.call(document.querySelectorAll(".bank"),function(btn){
     btn.addEventListener("click",function(){
+      var y = window.scrollY;
       applyBank(+btn.getAttribute("data-bank"));
-      S.curBank = BANKS[curBank].id; save(); renderHome();
+      S.curBank = BANKS[curBank].id; save(); renderHome(true);
+      window.scrollTo(0,y);
     });
   });
-  $("desc-practice").textContent = "不用選題數，一次練完"+BANKS[curBank].short+"全部 "+TOTAL.toLocaleString()+" 題，中途離開會記住進度。";
-  $("desc-random").textContent = "從"+BANKS[curBank].short+" "+TOTAL.toLocaleString()+" 題隨機抽題小考，交卷後看成績與錯題檢討。";
+  $("desc-practice").textContent = "全部 "+TOTAL.toLocaleString()+" 題，進度自動保存。";
+  $("desc-random").textContent = "隨機抽題小考，交卷看成績。";
   $("foot-source").textContent = "題庫來源：存匯 450 題 · 授信 1,135 題 · 外匯 450 題 · 理財 450 題 · 其他 515 題（共 3,000 題）· "+
     "個人記錄只存在這支手機，換手機或清除瀏覽器資料會遺失；共用筆記存在共用資料庫";
   var ji = $("jump-input"); ji.min = firstNum; ji.max = lastNum;
   ji.placeholder = "題號 "+firstNum+"–"+lastNum;
   var readCount = Object.keys(B().readSeen).length;
   var wrongCount = Object.keys(B().wrong).length;
-  $("st-read").textContent = readCount;
+  $("st-read").textContent = readCount+"/"+TOTAL.toLocaleString();
   $("st-answered").textContent = B().answered;
   $("st-acc").textContent = B().answered ? Math.round(B().correct/B().answered*100)+"%" : "—";
   $("st-wrong").textContent = wrongCount;
   $("read-bar").style.width = (readCount/TOTAL*100)+"%";
-  $("read-label").textContent = readCount+" / "+TOTAL.toLocaleString()+" 題";
   $("meta-read").textContent = readCount
     ? "繼續第 "+QUESTIONS[Math.min(B().readPos||0,TOTAL-1)].num+" 題 · 已讀 "+readCount+" 題"
     : "從第 "+firstNum+" 題開始";
@@ -405,7 +394,7 @@ function renderHome(){
   if(sn && document.activeElement!==sn && (sn.value==="" || sn.value===sn.dataset.synced)){
     sn.value = S.nickname||""; sn.dataset.synced = sn.value;
   }
-  show("view-home");
+  show("view-home", keepScroll);
 }
 
 /* ---------- session engine ---------- */
@@ -842,7 +831,7 @@ function renderQ(){
   }
   bindShared(q);
   bindReport(q);
-  $("q-prev").addEventListener("click",function(){ if(sess.idx>0){ sess.idx--; sess.revealed=false; persistPractice(); renderQ(); }});
+  $("q-prev").addEventListener("click",function(){ if(sess.idx>0){ sess.idx--; sess.revealed=false; persistPractice(); renderQ(); window.scrollTo(0,0); }});
   $("q-next").addEventListener("click",function(){
     if(sess.idx<sess.list.length-1){ sess.idx++; sess.revealed=false; persistPractice(); renderQ(); window.scrollTo(0,0); }
     else finishSession();
