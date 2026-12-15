@@ -216,7 +216,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/15 第8版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/16 版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -264,7 +264,9 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 
     <div class="foot">
       <span id="foot-source"></span><br>
-      <button id="btn-export">匯出我的紀錄（備份）</button>
+      <button id="btn-export">匯出記錄（備份）</button>
+      <button id="btn-import">匯入記錄</button>
+      <input type="file" id="import-file" accept=".json,application/json" style="display:none">
       <button id="btn-reset">清除全部紀錄</button>
     </div>
   </section>
@@ -342,26 +344,34 @@ function blank(){
   BANKS.forEach(function(bk){ b.banks[bk.id]=blankBank(); });
   return b;
 }
+function normalizeState(s){
+  var b = blank();
+  if(s.nickname!==undefined) b.nickname = s.nickname;
+  if(s.curBank!==undefined) b.curBank = s.curBank;
+  if(s.lastActivity && typeof s.lastActivity==="object") b.lastActivity = s.lastActivity;
+  if(s.banks && typeof s.banks==="object"){
+    BANKS.forEach(function(bk){
+      var src = s.banks[bk.id];
+      if(src && typeof src==="object")
+        for(var k in b.banks[bk.id]) if(src[k]!==undefined) b.banks[bk.id][k]=src[k];
+    });
+  } else if(s.notes!==undefined || s.readPos!==undefined){
+    for(var k2 in b.banks.cunhui) if(s[k2]!==undefined) b.banks.cunhui[k2]=s[k2];
+  }
+  BANKS.forEach(function(bk){
+    var bb=b.banks[bk.id];
+    if(!bb.notes||typeof bb.notes!=="object") bb.notes={};
+    if(!bb.readSeen||typeof bb.readSeen!=="object") bb.readSeen={};
+    if(!bb.wrong||typeof bb.wrong!=="object") bb.wrong={};
+    bb.readPos=+bb.readPos||0; bb.answered=+bb.answered||0; bb.correct=+bb.correct||0;
+    normStats(bb);
+  });
+  return b;
+}
 function load(){
   try{ var s = JSON.parse(localStorage.getItem(KEY));
-    if(s && typeof s==="object"){
-      var b = blank();
-      if(s.nickname!==undefined) b.nickname = s.nickname;
-      if(s.curBank!==undefined) b.curBank = s.curBank;
-      if(s.lastActivity && typeof s.lastActivity==="object") b.lastActivity = s.lastActivity;
-      if(s.banks && typeof s.banks==="object"){
-        BANKS.forEach(function(bk){
-          var src = s.banks[bk.id];
-          if(src && typeof src==="object")
-            for(var k in b.banks[bk.id]) if(src[k]!==undefined) b.banks[bk.id][k]=src[k];
-        });
-      } else if(s.notes!==undefined || s.readPos!==undefined){
-        /* old single-bank (cunhui) format: keep progress as-is under cunhui */
-        for(var k2 in b.banks.cunhui) if(s[k2]!==undefined) b.banks.cunhui[k2]=s[k2];
-      }
-      BANKS.forEach(function(bk){ normStats(b.banks[bk.id]); });
-      return b;
-    } }catch(e){}
+    if(s && typeof s==="object") return normalizeState(s);
+  }catch(e){}
   return blank();
 }
 var S = load();
@@ -1437,6 +1447,49 @@ $("btn-export").addEventListener("click",function(){
   a.href=URL.createObjectURL(blob); a.download="TCB襄理考試題庫-我的紀錄.json";
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
+});
+/* ---------- import records (move to a new phone) ---------- */
+$("btn-import").addEventListener("click",function(){ $("import-file").click(); });
+$("import-file").addEventListener("change",function(e){
+  var f=e.target.files && e.target.files[0];
+  e.target.value="";
+  if(!f) return;
+  var reader=new FileReader();
+  reader.onload=function(){
+    var parsed;
+    try{ parsed=JSON.parse(String(reader.result||"")); }
+    catch(err){ modal('<h3>匯入失敗</h3><p>這個檔案不是有效的 JSON，記錄沒有被更動。請選之前用「匯出記錄」下載的檔案。</p><div class="navrow"><button class="btn primary" id="m-ok">知道了</button></div>');
+      $("m-ok").addEventListener("click",closeModal); return; }
+    var data=(parsed && typeof parsed==="object" && parsed.data && typeof parsed.data==="object") ? parsed.data : parsed;
+    var ok=data && typeof data==="object" && data.banks && typeof data.banks==="object" &&
+      BANKS.some(function(bk){ return data.banks[bk.id] && typeof data.banks[bk.id]==="object"; });
+    if(!ok){ modal('<h3>匯入失敗</h3><p>檔案格式不對，找不到題庫記錄，記錄沒有被更動。請選之前用「匯出記錄」下載的檔案。</p><div class="navrow"><button class="btn primary" id="m-ok">知道了</button></div>');
+      $("m-ok").addEventListener("click",closeModal); return; }
+    var st=normalizeState(data);
+    var rows=BANKS.map(function(bk){
+      var bb=st.banks[bk.id];
+      return '<div>'+esc(bk.name)+'：已讀 '+Object.keys(bb.readSeen).length+' 題 · 錯題 '+Object.keys(bb.wrong).length+' 題</div>';
+    }).join("");
+    modal('<h3>匯入記錄？</h3>'+
+      '<p>匯出時間：'+esc(parsed.exportedAt?fmtTime(parsed.exportedAt):"未記錄")+
+      (st.nickname?'<br>暱稱：'+esc(st.nickname):"")+'</p>'+rows+
+      '<p>匯入會覆蓋目前這台裝置的全部記錄，無法復原。建議先按「匯出記錄」備份目前的。</p>'+
+      '<div class="navrow"><button class="btn" id="m-cancel">取消</button>'+
+      '<button class="btn primary" id="m-ok">確定匯入</button></div>');
+    $("m-cancel").addEventListener("click",closeModal);
+    $("m-ok").addEventListener("click",function(){
+      S=st; save();
+      var i=0; BANKS.forEach(function(bk,idx){ if(bk.id===S.curBank) i=idx; });
+      applyBank(i); closeModal(); renderHome();
+      modal('<h3>匯入完成 ✓</h3><p>記錄已轉移到這台裝置，進度、錯題與個人筆記都帶過來了。</p><div class="navrow"><button class="btn primary" id="m-ok">開始練習</button></div>');
+      $("m-ok").addEventListener("click",closeModal);
+    });
+  };
+  reader.onerror=function(){
+    modal('<h3>匯入失敗</h3><p>檔案讀取失敗，記錄沒有被更動，請再試一次。</p><div class="navrow"><button class="btn primary" id="m-ok">知道了</button></div>');
+    $("m-ok").addEventListener("click",closeModal);
+  };
+  reader.readAsText(f);
 });
 $("btn-reset").addEventListener("click",function(){
   modal('<h3>清除全部紀錄？</h3><p>五類題庫的閱讀進度、練習進度、錯題與個人筆記都會從這台裝置刪除，無法復原（同事更新的重點不受影響）。建議先匯出備份。</p>'+
