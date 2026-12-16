@@ -216,7 +216,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/16 第3版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/16 第4版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -1582,7 +1582,7 @@ function uploadSync(){
     throw err;
   });
 }
-function pullSync(cfg){
+function pullSyncOnce(cfg){
   var nick = syncNickname(cfg);
   return jsonpShared(SHARED_API+"?bank="+encodeURIComponent("同步記錄"))
     .then(function(d){
@@ -1605,6 +1605,20 @@ function pullSync(cfg){
         throw new Error("parse");
       return {state:state, updatedAt:Date.parse(meta.updatedAt)||0};
     });
+}
+/* Pull with up to 3 attempts, 2s apart: mobile networks and Apps Script
+   cold starts drop the first JSONP load often enough that one try is not
+   reliable. Background callers still swallow the final failure silently. */
+function pullSync(cfg){
+  var attempt = 0;
+  function tryOnce(){
+    attempt++;
+    return pullSyncOnce(cfg).catch(function(err){
+      if(attempt >= 3) throw err;
+      return new Promise(function(r){ setTimeout(r, 2000); }).then(tryOnce);
+    });
+  }
+  return tryOnce();
 }
 function applyCloudSync(cloud){
   S = normalizeState(cloud.state);
@@ -1636,6 +1650,9 @@ function openSyncModal(msg, isErr){
     '<button class="btn" id="sync-cancel" type="button">關閉</button>'+
     (on ? '<button class="btn" id="sync-off" type="button">停用同步</button>' : '')+
     '<button class="btn primary" id="sync-on" type="button">啟用並同步</button>'+
+    '</div>'+
+    '<div class="navrow hidden" id="sync-direct-wrap">'+
+    '<button class="btn" id="sync-direct" type="button">直接上傳本機啟用</button>'+
     '</div></div>');
   $("sync-cancel").addEventListener("click", closeModal);
   if(on) $("sync-off").addEventListener("click", function(){
@@ -1657,25 +1674,26 @@ function openSyncModal(msg, isErr){
     btn.disabled = true;
     st.textContent = "連線雲端中…（後台較慢，可能要等半分鐘）";
     st.className = "shared-status";
+    var cfg = null;
+    function finishUpload(){
+      syncCfg = cfg; persistSyncCfg();
+      S.nickname = nick;
+      cfg.localUpdatedAt = Date.now(); persistSyncCfg();
+      syncApplying = true; save(); syncApplying = false;
+      st.textContent = "上傳本機記錄中…"; st.className="shared-status";
+      return uploadSync().then(function(){
+        openSyncModal("雲端同步已啟用，本機記錄已上傳。之後電腦與手機輸入同一組暱稱＋同步碼就會自動同步。");
+      }).catch(function(){
+        openSyncModal("上傳失敗，請檢查網路後再按一次「啟用並同步」，本機記錄不受影響。", true);
+      });
+    }
     var hashP = reuse ? Promise.resolve(syncCfg.codeHash) : hashSyncCode(code);
     hashP.then(function(hash){
-      var cfg = {nick:nick, codeHash:hash,
+      cfg = {nick:nick, codeHash:hash,
         lastSyncAt: reuse ? (syncCfg.lastSyncAt||0) : 0,
         localUpdatedAt: (syncCfg && syncCfg.nick===nick && syncCfg.codeHash===hash)
           ? (syncCfg.localUpdatedAt||0) : 0};
       return pullSync(cfg).then(function(cloud){
-        function finishUpload(){
-          syncCfg = cfg; persistSyncCfg();
-          S.nickname = nick;
-          cfg.localUpdatedAt = Date.now(); persistSyncCfg();
-          syncApplying = true; save(); syncApplying = false;
-          st.textContent = "上傳本機記錄中…"; st.className="shared-status";
-          return uploadSync().then(function(){
-            openSyncModal("雲端同步已啟用，本機記錄已上傳。之後電腦與手機輸入同一組暱稱＋同步碼就會自動同步。");
-          }).catch(function(){
-            openSyncModal("上傳失敗，請檢查網路後再按一次「啟用並同步」，本機記錄不受影響。", true);
-          });
-        }
         function finishDownload(){
           syncCfg = cfg; persistSyncCfg();
           applyCloudSync(cloud);
@@ -1700,9 +1718,21 @@ function openSyncModal(msg, isErr){
         }
         return finishUpload();
       });
-    }).catch(function(){
+    }).catch(function(err){
       btn.disabled = false;
-      fail("連不上雲端或雲端記錄不完整，同步未啟用，本機記錄不受影響，請稍後再試。");
+      var code = (err && err.message) ? String(err.message) : "unknown";
+      if(!/^[a-z ]+$/.test(code)) code = "unknown";
+      fail("連不上雲端或雲端記錄不完整（"+code+"），同步未啟用，本機記錄不受影響。"+
+        (cfg ? "可稍後再試，或按「直接上傳本機啟用」以本機記錄覆蓋雲端。" : "請稍後再試。"));
+      if(cfg){
+        var wrap = $("sync-direct-wrap"), direct = $("sync-direct");
+        wrap.classList.remove("hidden");
+        direct.disabled = false;
+        direct.onclick = function(){
+          direct.disabled = true; btn.disabled = true;
+          finishUpload();
+        };
+      }
     });
   });
 }
