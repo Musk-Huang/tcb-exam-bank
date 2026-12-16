@@ -158,7 +158,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .shared-empty{color:var(--muted);font-size:.9rem;line-height:1.65;background:var(--input);
   border:1px dashed var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
 .shared-form label{display:block;font-size:.85rem;font-weight:700;color:var(--muted);margin:12px 0 6px}
-.shared-form input[type=text]{width:100%;min-height:2.75rem;border:1.5px solid var(--line);border-radius:14px;
+.shared-form input[type=text],.shared-form input[type=password]{width:100%;min-height:2.75rem;border:1.5px solid var(--line);border-radius:14px;
   background:var(--input);color:var(--ink);padding:0 12px;font:inherit;font-size:.95rem}
 .shared-form textarea{width:100%;min-height:64px;resize:vertical;border:1.5px solid var(--line);
   border-radius:14px;background:var(--input);color:var(--ink);padding:12px;font:inherit;font-size:.95rem;line-height:1.6}
@@ -216,7 +216,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/16 第2版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/16 第3版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -266,6 +266,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
       <span id="foot-source"></span><br>
       <button id="btn-export">匯出記錄（備份）</button>
       <button id="btn-import">匯入記錄</button>
+      <button id="btn-sync">雲端同步</button>
       <input type="file" id="import-file" accept=".json,application/json" style="display:none">
       <button id="btn-reset">清除全部紀錄</button>
     </div>
@@ -380,7 +381,24 @@ function B(){ return S.banks[BANKS[curBank].id]; }
   BANKS.forEach(function(bk,idx){ if(bk.id===S.curBank) i=idx; });
   applyBank(i);
 })();
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+/* ---------- cloud sync config (this device only; never inside S,
+   so exports never leak the sync code / its hash) ---------- */
+var SYNC_KEY = "cunhui-trial-sync-v1";
+var syncCfg = null;
+try{ var _sc = JSON.parse(localStorage.getItem(SYNC_KEY));
+  if(_sc && _sc.nick && _sc.codeHash) syncCfg = _sc; }catch(e){}
+var syncApplying = false, syncUploading = false, syncTimer = null, syncQueued = false;
+function persistSyncCfg(){
+  try{ if(syncCfg) localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg));
+       else localStorage.removeItem(SYNC_KEY); }catch(e){}
+}
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+  if(syncCfg && !syncApplying){
+    syncCfg.localUpdatedAt = Date.now(); persistSyncCfg();
+    scheduleSyncUpload();
+  }
+}
 
 /* ---------- helpers ---------- */
 function $(id){ return document.getElementById(id); }
@@ -1499,6 +1517,212 @@ $("btn-reset").addEventListener("click",function(){
   $("m-ok").addEventListener("click",function(){ var nick=S.nickname; S=blank(); S.nickname=nick; applyBank(0); save(); closeModal(); renderHome(); });
 });
 
+/* ---------- cloud sync (nickname + sync code) ----------
+   Records live in the same Apps Script sheet under bank "同步記錄",
+   nickname "sync:<暱稱>:<同步碼 SHA-256 前16碼>", chunked at 25,000
+   chars (num = chunk index) plus a meta row num=9999 written last.
+   POSTs are no-cors like the rest of this page: a resolved fetch means
+   the request went out, not a server-confirmed write. */
+function syncNickname(cfg){ return "sync:"+cfg.nick+":"+cfg.codeHash; }
+function hashSyncCode(code){
+  function fallback(){
+    var h1=0x811c9dc5, h2=0x01000193, out="";
+    for(var r=0;r<4;r++){
+      for(var i=0;i<code.length;i++){
+        h1 ^= code.charCodeAt(i)+r; h1 = Math.imul(h1,0x01000193)>>>0;
+        h2 = Math.imul(h2 ^ code.charCodeAt(i),0x85ebca6b)>>>0;
+      }
+      out += ("00000000"+(h1^h2).toString(16)).slice(-8);
+    }
+    return Promise.resolve(out.slice(0,16));
+  }
+  try{
+    if(window.crypto && crypto.subtle && window.TextEncoder){
+      return crypto.subtle.digest("SHA-256", new TextEncoder().encode(code))
+        .then(function(buf){
+          return Array.prototype.map.call(new Uint8Array(buf), function(b){
+            return ("0"+b.toString(16)).slice(-2); }).join("").slice(0,16);
+        }).catch(fallback);
+    }
+  }catch(e){}
+  return fallback();
+}
+function scheduleSyncUpload(){
+  if(!syncCfg) return;
+  if(syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(function(){ syncTimer=null; uploadSync(); }, 5000);
+}
+function uploadSync(){
+  if(!syncCfg) return Promise.resolve(false);
+  if(syncUploading){ syncQueued = true; return Promise.resolve(false); }
+  syncUploading = true;
+  var cfg = syncCfg, nick = syncNickname(cfg);
+  if(!cfg.localUpdatedAt) cfg.localUpdatedAt = Date.now();
+  var stamp = cfg.localUpdatedAt;
+  var text = JSON.stringify(S), chunks = [];
+  for(var i=0;i<text.length;i+=25000) chunks.push(text.slice(i,i+25000));
+  if(!chunks.length) chunks = [""];
+  var chain = Promise.resolve();
+  chunks.forEach(function(chunk, idx){
+    chain = chain.then(function(){
+      return postFeedback({bank:"同步記錄", num:idx, nickname:nick, note:chunk});
+    });
+  });
+  return chain.then(function(){
+    return postFeedback({bank:"同步記錄", num:9999, nickname:nick,
+      note: JSON.stringify({chunks:chunks.length,
+        updatedAt:new Date(stamp).toISOString()})});
+  }).then(function(){
+    if(syncCfg===cfg){ cfg.lastSyncAt = stamp; persistSyncCfg(); }
+    syncUploading = false;
+    if(syncQueued){ syncQueued=false; scheduleSyncUpload(); }
+    return true;
+  }).catch(function(err){
+    syncUploading = false; syncQueued = false;
+    throw err;
+  });
+}
+function pullSync(cfg){
+  var nick = syncNickname(cfg);
+  return jsonpShared(SHARED_API+"?bank="+encodeURIComponent("同步記錄"))
+    .then(function(d){
+      if(!d || !d.ok) throw new Error("bad response");
+      var rows = {};
+      (d.notes||[]).forEach(function(n){
+        if(n.nickname===nick) rows[+n.num] = n.note;
+      });
+      if(rows[9999]===undefined) return null;
+      var meta;
+      try{ meta = JSON.parse(rows[9999]); }catch(e){ throw new Error("meta"); }
+      var text = "";
+      for(var i=0;i<meta.chunks;i++){
+        if(rows[i]===undefined) throw new Error("incomplete");
+        text += rows[i];
+      }
+      var state;
+      try{ state = JSON.parse(text); }catch(e){ throw new Error("parse"); }
+      if(!state || typeof state!=="object" || !state.banks)
+        throw new Error("parse");
+      return {state:state, updatedAt:Date.parse(meta.updatedAt)||0};
+    });
+}
+function applyCloudSync(cloud){
+  S = normalizeState(cloud.state);
+  syncApplying = true; save(); syncApplying = false;
+  if(syncCfg){
+    syncCfg.localUpdatedAt = cloud.updatedAt;
+    syncCfg.lastSyncAt = cloud.updatedAt;
+    persistSyncCfg();
+  }
+  var i=0; BANKS.forEach(function(bk,idx){ if(bk.id===S.curBank) i=idx; });
+  applyBank(i);
+  if(!$("view-home").classList.contains("hidden")) renderHome();
+}
+function openSyncModal(msg, isErr){
+  var on = !!syncCfg;
+  modal('<h3>雲端同步</h3>'+
+    '<div class="shared-form">'+
+    '<p>電腦與手機輸入同一組暱稱＋同步碼即可共用記錄；同步碼勿外流，知道的人就能讀寫你的記錄。</p>'+
+    (on ? '<p>目前已啟用：'+esc(syncCfg.nick)+
+      (syncCfg.lastSyncAt ? '<br>上次同步：'+esc(fmtTime(syncCfg.lastSyncAt)) : '')+'</p>' : '')+
+    '<label for="sync-nick">暱稱</label>'+
+    '<input type="text" id="sync-nick" maxlength="20" placeholder="例如：阿福" value="'+
+      esc(on ? syncCfg.nick : (S.nickname||""))+'">'+
+    '<label for="sync-code">同步碼（至少 4 個字，自己訂、自己記）</label>'+
+    '<input type="password" id="sync-code" autocomplete="off" placeholder="'+
+      (on ? '已設定；留空沿用，輸入可更換' : '例如：一組只有你知道的字')+'">'+
+    '<div class="shared-status'+(isErr?" err":"")+'" id="sync-status">'+esc(msg||"")+'</div>'+
+    '<div class="navrow">'+
+    '<button class="btn" id="sync-cancel" type="button">關閉</button>'+
+    (on ? '<button class="btn" id="sync-off" type="button">停用同步</button>' : '')+
+    '<button class="btn primary" id="sync-on" type="button">啟用並同步</button>'+
+    '</div></div>');
+  $("sync-cancel").addEventListener("click", closeModal);
+  if(on) $("sync-off").addEventListener("click", function(){
+    syncCfg = null; persistSyncCfg();
+    if(syncTimer){ clearTimeout(syncTimer); syncTimer=null; }
+    openSyncModal("已停用雲端同步，本機記錄不受影響。");
+  });
+  $("sync-on").addEventListener("click", function(){
+    var nick = ($("sync-nick").value||"").trim();
+    var code = $("sync-code").value||"";
+    var st = $("sync-status"), btn = $("sync-on");
+    function fail(m, id){ st.textContent=m; st.className="shared-status err";
+      if(id) $(id).focus(); }
+    if(!nick) return fail("請先填暱稱。","sync-nick");
+    if(nick.indexOf(":")>=0) return fail("暱稱不能含「:」，換一個暱稱。","sync-nick");
+    var reuse = on && !code && nick===syncCfg.nick;
+    if(!reuse && code.length<4)
+      return fail("同步碼至少 4 個字。","sync-code");
+    btn.disabled = true;
+    st.textContent = "連線雲端中…（後台較慢，可能要等半分鐘）";
+    st.className = "shared-status";
+    var hashP = reuse ? Promise.resolve(syncCfg.codeHash) : hashSyncCode(code);
+    hashP.then(function(hash){
+      var cfg = {nick:nick, codeHash:hash,
+        lastSyncAt: reuse ? (syncCfg.lastSyncAt||0) : 0,
+        localUpdatedAt: (syncCfg && syncCfg.nick===nick && syncCfg.codeHash===hash)
+          ? (syncCfg.localUpdatedAt||0) : 0};
+      return pullSync(cfg).then(function(cloud){
+        function finishUpload(){
+          syncCfg = cfg; persistSyncCfg();
+          S.nickname = nick;
+          cfg.localUpdatedAt = Date.now(); persistSyncCfg();
+          syncApplying = true; save(); syncApplying = false;
+          st.textContent = "上傳本機記錄中…"; st.className="shared-status";
+          return uploadSync().then(function(){
+            openSyncModal("雲端同步已啟用，本機記錄已上傳。之後電腦與手機輸入同一組暱稱＋同步碼就會自動同步。");
+          }).catch(function(){
+            openSyncModal("上傳失敗，請檢查網路後再按一次「啟用並同步」，本機記錄不受影響。", true);
+          });
+        }
+        function finishDownload(){
+          syncCfg = cfg; persistSyncCfg();
+          applyCloudSync(cloud);
+          openSyncModal("已下載雲端記錄並啟用同步。之後這台裝置的變更會自動上傳。");
+        }
+        if(cloud && cloud.updatedAt > (cfg.localUpdatedAt||0)){
+          modal('<h3>雲端有較新記錄</h3>'+
+            '<p>雲端記錄時間：'+esc(fmtTime(cloud.updatedAt))+
+            '<br>要下載覆蓋本機，還是上傳本機覆蓋雲端？</p>'+
+            '<div class="shared-status" id="sync-status"></div>'+
+            '<div class="navrow">'+
+            '<button class="btn" id="sync-up" type="button">上傳本機覆蓋雲端</button>'+
+            '<button class="btn primary" id="sync-down" type="button">下載雲端覆蓋本機</button>'+
+            '</div>');
+          $("sync-down").addEventListener("click", finishDownload);
+          $("sync-up").addEventListener("click", function(){
+            $("sync-up").disabled = true; $("sync-down").disabled = true;
+            $("sync-status").textContent = "上傳本機記錄中…";
+            finishUpload();
+          });
+          return;
+        }
+        return finishUpload();
+      });
+    }).catch(function(){
+      btn.disabled = false;
+      fail("連不上雲端或雲端記錄不完整，同步未啟用，本機記錄不受影響，請稍後再試。");
+    });
+  });
+}
+$("btn-sync").addEventListener("click", function(){ openSyncModal(); });
+/* On open, if sync is on: pull in the background. Newer cloud wins;
+   otherwise a newer local copy is uploaded. Failures stay silent. */
+function backgroundSync(){
+  if(!syncCfg) return;
+  var cfg = syncCfg;
+  pullSync(cfg).then(function(cloud){
+    if(syncCfg!==cfg) return;
+    if(cloud && cloud.updatedAt > (cfg.lastSyncAt||0) &&
+       cloud.updatedAt > (cfg.localUpdatedAt||0)){
+      applyCloudSync(cloud);
+    } else if(!cloud || (cfg.localUpdatedAt||0) > cloud.updatedAt){
+      uploadSync().catch(function(){});
+    }
+  }).catch(function(){});
+}
+
 /* ---------- home improvement suggestion ---------- */
 $("suggest-post").addEventListener("click", function(){
   var ta = $("suggest-text"), st = $("suggest-status"), btn = $("suggest-post");
@@ -1518,6 +1742,7 @@ $("suggest-post").addEventListener("click", function(){
 });
 
 if(location.hash && location.hash!=="#/") applyRoute(); else renderHome();
+backgroundSync();
 </script>
 </body>
 </html>
