@@ -216,7 +216,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/16 第4版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/16 第5版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -1520,9 +1520,10 @@ $("btn-reset").addEventListener("click",function(){
 /* ---------- cloud sync (nickname + sync code) ----------
    Records live in the same Apps Script sheet under bank "同步記錄",
    nickname "sync:<暱稱>:<同步碼 SHA-256 前16碼>", chunked at 25,000
-   chars (num = chunk index) plus a meta row num=9999 written last.
-   POSTs are no-cors like the rest of this page: a resolved fetch means
-   the request went out, not a server-confirmed write. */
+   chars (num = chunk index + 1; the Apps Script treats num=0 as
+   missing) plus a meta row num=9999 written last. POSTs are no-cors,
+   so uploadSync pulls the record back and verifies it before
+   lastSyncAt moves. */
 function syncNickname(cfg){ return "sync:"+cfg.nick+":"+cfg.codeHash; }
 function hashSyncCode(code){
   function fallback(){
@@ -1562,17 +1563,29 @@ function uploadSync(){
   var text = JSON.stringify(S), chunks = [];
   for(var i=0;i<text.length;i+=25000) chunks.push(text.slice(i,i+25000));
   if(!chunks.length) chunks = [""];
-  var chain = Promise.resolve();
-  chunks.forEach(function(chunk, idx){
-    chain = chain.then(function(){
-      return postFeedback({bank:"同步記錄", num:idx, nickname:nick, note:chunk});
+  function attempt(){
+    var chain = Promise.resolve();
+    chunks.forEach(function(chunk, idx){
+      chain = chain.then(function(){
+        return postFeedback({bank:"同步記錄", num:idx+1, nickname:nick, note:chunk});
+      });
     });
-  });
-  return chain.then(function(){
-    return postFeedback({bank:"同步記錄", num:9999, nickname:nick,
-      note: JSON.stringify({chunks:chunks.length,
-        updatedAt:new Date(stamp).toISOString()})});
-  }).then(function(){
+    return chain.then(function(){
+      return postFeedback({bank:"同步記錄", num:9999, nickname:nick,
+        note: JSON.stringify({chunks:chunks.length,
+          updatedAt:new Date(stamp).toISOString()})});
+    }).then(function(){
+      /* no-cors POSTs cannot confirm the write; pull it back and check
+         the meta stamp matches and the record parses (pullSync throws
+         on incomplete/unparseable data) */
+      return pullSync(cfg).then(function(cloud){
+        if(!cloud || cloud.updatedAt!==stamp)
+          throw new Error("upload unverified");
+        return true;
+      });
+    });
+  }
+  return attempt().catch(function(){ return attempt(); }).then(function(){
     if(syncCfg===cfg){ cfg.lastSyncAt = stamp; persistSyncCfg(); }
     syncUploading = false;
     if(syncQueued){ syncQueued=false; scheduleSyncUpload(); }
@@ -1596,8 +1609,11 @@ function pullSyncOnce(cfg){
       try{ meta = JSON.parse(rows[9999]); }catch(e){ throw new Error("meta"); }
       var text = "";
       for(var i=0;i<meta.chunks;i++){
-        if(rows[i]===undefined) throw new Error("incomplete");
-        text += rows[i];
+        /* chunks are num=i+1 (num=0 is rejected by the backend);
+           fall back to the old num=i rows for i>=1 */
+        var chunk = rows[i+1]!==undefined ? rows[i+1] : (i>=1 ? rows[i] : undefined);
+        if(chunk===undefined) throw new Error("incomplete");
+        text += chunk;
       }
       var state;
       try{ state = JSON.parse(text); }catch(e){ throw new Error("parse"); }
@@ -1684,7 +1700,7 @@ function openSyncModal(msg, isErr){
       return uploadSync().then(function(){
         openSyncModal("雲端同步已啟用，本機記錄已上傳。之後電腦與手機輸入同一組暱稱＋同步碼就會自動同步。");
       }).catch(function(){
-        openSyncModal("上傳失敗，請檢查網路後再按一次「啟用並同步」，本機記錄不受影響。", true);
+        openSyncModal("上傳未確認：雲端還沒收到完整記錄，請檢查網路後再按一次「啟用並同步」，本機記錄不受影響。", true);
       });
     }
     var hashP = reuse ? Promise.resolve(syncCfg.codeHash) : hashSyncCode(code);
@@ -1750,7 +1766,12 @@ function backgroundSync(){
     } else if(!cloud || (cfg.localUpdatedAt||0) > cloud.updatedAt){
       uploadSync().catch(function(){});
     }
-  }).catch(function(){});
+  }).catch(function(){
+    /* cloud copy missing/incomplete (e.g. meta row without chunks):
+       if this device has unsynced changes, push them up */
+    if(syncCfg===cfg && (cfg.localUpdatedAt||0) > (cfg.lastSyncAt||0))
+      uploadSync().catch(function(){});
+  });
 }
 
 /* ---------- home improvement suggestion ---------- */
