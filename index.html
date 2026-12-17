@@ -219,7 +219,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/17 版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/17 第2版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -702,7 +702,7 @@ function hydrateShared(bankName){
 function maybeRefreshShared(bankName){
   if(sharedPromise[bankName]) return;
   if(sharedStoredAt[bankName] &&
-     Date.now()-sharedStoredAt[bankName] < 10*60*1000) return;
+     Date.now()-sharedStoredAt[bankName] < 60*1000) return;
   loadShared(true, bankName).then(function(){
     if(sess && BANK===bankName) renderSharedList(curQ());
   }).catch(function(){});
