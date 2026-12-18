@@ -226,7 +226,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/18第12版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/18第13版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -444,24 +444,25 @@ function setHash(h,replace){
 function sessionHash(){
   return "#/"+BANKS[curBank].id+"/"+sess.mode+"/"+curQ().num;
 }
+function routeNotice(){ var d=document.createElement("div"); d.textContent="連結無效，已回到首頁"; d.style.cssText="position:fixed;left:50%;top:16px;transform:translateX(-50%);background:#b54708;color:#fff;padding:8px 16px;border-radius:999px;z-index:99;font-weight:700"; document.body.appendChild(d); setTimeout(function(){d.remove();},3000); }
 function applyRoute(){
   if(routeSuppress) return;
   var parts=location.hash.replace(/^#\/?/,"").split("/").filter(Boolean);
   if(!parts.length){ renderHome(false,true); return; }
   var bi=-1;
   BANKS.forEach(function(bk,i){ if(bk.id===parts[0]) bi=i; });
-  if(bi<0){ setHash("#/",true); renderHome(false,true); return; }
+  if(bi<0){ setHash("#/",true); renderHome(false,true); routeNotice(); return; }
   if(parts[1]==="wronglist"){
     if(bi!==curBank){ applyBank(bi); S.curBank=BANKS[bi].id; save(); $("wrong-search").value=""; }
     renderWrong(true); return;
   }
   var mode=parts[1], num=+parts[2];
-  if(["read","practice","random","wrong"].indexOf(mode)<0 || !num){ setHash("#/",true); renderHome(false,true); return; }
+  if(["read","practice","random","wrong"].indexOf(mode)<0 || !num){ setHash("#/",true); renderHome(false,true); routeNotice(); return; }
   if(sess && bi===curBank && sess.mode===mode && !$("view-session").classList.contains("hidden")
      && curQ().num===num) return;
   if(bi!==curBank){ applyBank(bi); S.curBank=BANKS[bi].id; save(); $("wrong-search").value=""; }
   var idx=NUM2IDX[num];
-  if(idx===undefined){ setHash("#/",true); renderHome(false,true); return; }
+  if(idx===undefined){ setHash("#/",true); renderHome(false,true); routeNotice(); return; }
   if(mode==="read"){
     startSession(mode,allIdx(),idx,{},true);
   } else if(mode==="practice"){
@@ -656,13 +657,14 @@ function loadExpl(bankName){
   if(!bk) return Promise.resolve(null);
   explPromise[bankName]=new Promise(function(resolve){
     var script=document.createElement("script");
-    script.src="explanations-"+bk.id+".js?v=20261218-6";
+    script.src="explanations-"+bk.id+".js?v=20261218-13";
     script.onload=function(){ resolve((window.EXPL_SNAPSHOT||{})[bankName]||null); };
     script.onerror=function(){ explPromise[bankName]=null; resolve(null); };
     document.head.appendChild(script);
   });
   return explPromise[bankName];
 }
+function cleanExpl(t){ return String(t||"").replace(/^#{1,3}\s*/gm,"").replace(/correct_reason/g,"正解理由").replace(/memory_hint/g,"記憶提示").replace(/source\s*[:：]\s*keynote/gi,"依據：重點筆記").replace(/\bsource\s*[:：]/gi,"依據："); }
 function explanationHtml(q){
   return '<div id="expl-box"></div>';
 }
@@ -670,11 +672,11 @@ function renderExpl(q){
   var box=$("expl-box"); if(!box) return;
   var m=(window.EXPL_SNAPSHOT||{})[BANK];
   var x=m ? (m[q.num]||m[String(q.num)]) : null;
-  if(!x){ box.innerHTML=""; return; }
+  if(!x){ box.innerHTML='<div class="expl-item"><div class="who"><b>解析</b></div><p>此題解析待補（人工重點保護題或尚未併入），先看上方重點整理。</p></div>'; return; }
   var pending = x.s==="needs_confirmation" || x.c;
   var html='<div class="expl-item"><div class="who"><b>解析</b>'+
     (pending?'<span class="expl-tag">待確認</span>':'')+'</div>'+
-    '<p>'+fmtKey(x.e)+'</p>';
+    '<p>'+fmtKey(cleanExpl(x.e))+'</p>';
   if(x.c) html+='<div class="expl-pending">待確認：'+esc(x.c)+'</div>';
   if(x.s==="needs_confirmation" && x.m)
     html+='<div class="expl-pending">待確認，缺原文：'+esc(x.m)+'</div>';
@@ -1161,12 +1163,12 @@ function renderQ(){
   var q = curQ(), n = sess.list.length;
   recordActivity(sess.mode,q.num);
   /* one rule everywhere: done share = readSeen (read) or answered, over total */
-  if(sess.mode==="read"){ B().readPos = sess.idx; B().readSeen[q.num]=1; }
+  if(sess.mode==="read" && !sess.noPersist){ B().readPos = sess.idx; B().readSeen[q.num]=1; }
   var pct = sess.mode==="read" ? Math.round(Object.keys(B().readSeen).length/n*100)
     : Math.round(Object.keys(sess.answers).length/n*100);
   $("prog-text").textContent = "第 "+q.num+" 題 · "+(sess.idx+1)+"/"+n;
   $("prog-bar").style.width = pct+"%";
-  $("prog-pct").textContent = pct+"%";
+  $("prog-pct").textContent = (sess.mode==="read"?"已讀 ":"已答 ")+pct+"%";
   var scoreEl = $("session-score");
   if(sess.mode==="practice" || sess.mode==="random" || sess.mode==="wrong"){
     var done=0, ok=0;
@@ -1176,7 +1178,7 @@ function renderQ(){
   } else scoreEl.classList.add("hidden");
 
   if(sess.mode==="read"){
-    B().readPos = sess.idx; B().readSeen[q.num]=1; save();
+    if(!sess.noPersist){ B().readPos = sess.idx; B().readSeen[q.num]=1; save(); }
     var qi0=sess.list[sess.idx], rChosen=sess.answers[qi0];
     var hide = $("hide-answer").checked && rChosen===undefined;
     var opts = q.options.map(function(o,i){
