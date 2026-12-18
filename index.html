@@ -153,6 +153,9 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .key-fmt .btn{padding:4px 12px}
 .key-fmt-hint{font-size:12px;color:var(--muted,#888)}
 .key-source{margin-top:8px;color:var(--muted);font-size:.85rem}
+.expl-item{background:var(--input);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0;line-height:1.7}
+.expl-tag{display:inline-block;background:#b54708;color:#fff;border-radius:999px;padding:1px 8px;font-size:.75rem;font-weight:700;margin-left:6px}
+.expl-pending{color:#b54708;font-size:.88rem;margin-top:8px}
 .key-actions{display:flex;justify-content:flex-end;margin-top:8px}
 .key-actions .btn{flex:none;min-height:2.25rem;font-size:.82rem;padding:0 14px}
 .sheet{max-height:92vh;overflow-y:auto}
@@ -223,7 +226,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/17 第3版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/18版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -621,7 +624,7 @@ function curQ(){ return QUESTIONS[sess.list[sess.idx]]; }
 
 function noteHtml(q){
   /* 重點整理 stays visible; the personal note folds away */
-  return sharedKeyHtml(q)+
+  return sharedKeyHtml(q)+explanationHtml(q)+
     '<details class="notes-fold"><summary>我的筆記'+
     (B().notes[q.num]?'（已有我的筆記）':'')+' · 點開寫</summary>'+
     '<div class="notebox"><label for="note">我的筆記（只存在這台裝置）</label>'+
@@ -639,6 +642,44 @@ function bindNote(q){
       setTimeout(function(){ var el=$("note-saved"); if(el) el.textContent=""; },1500);
     },400);
   });
+}
+
+
+/* ---------- explanations (12/18, per-bank explanations-<id>.js) ---------- */
+var explPromise = {};
+function loadExpl(bankName){
+  bankName = bankName || BANK;
+  if(window.EXPL_SNAPSHOT && window.EXPL_SNAPSHOT[bankName])
+    return Promise.resolve(window.EXPL_SNAPSHOT[bankName]);
+  if(explPromise[bankName]) return explPromise[bankName];
+  var bk=null; BANKS.forEach(function(b){ if(b.name===bankName) bk=b; });
+  if(!bk) return Promise.resolve(null);
+  explPromise[bankName]=new Promise(function(resolve){
+    var script=document.createElement("script");
+    script.src="explanations-"+bk.id+".js?v=20261218";
+    script.onload=function(){ resolve((window.EXPL_SNAPSHOT||{})[bankName]||null); };
+    script.onerror=function(){ explPromise[bankName]=null; resolve(null); };
+    document.head.appendChild(script);
+  });
+  return explPromise[bankName];
+}
+function explanationHtml(q){
+  return '<div id="expl-box"></div>';
+}
+function renderExpl(q){
+  var box=$("expl-box"); if(!box) return;
+  var m=(window.EXPL_SNAPSHOT||{})[BANK];
+  var x=m ? (m[q.num]||m[String(q.num)]) : null;
+  if(!x){ box.innerHTML=""; return; }
+  var pending = x.s==="needs_confirmation" || x.c;
+  var html='<div class="expl-item"><div class="who"><b>解析</b>'+
+    (pending?'<span class="expl-tag">待確認</span>':'')+'</div>'+
+    '<p>'+fmtKey(x.e)+'</p>';
+  if(x.c) html+='<div class="expl-pending">待確認：'+esc(x.c)+'</div>';
+  if(x.s==="needs_confirmation" && x.m)
+    html+='<div class="expl-pending">待確認，缺原文：'+esc(x.m)+'</div>';
+  html+='</div>';
+  box.innerHTML=html;
 }
 
 /* ---------- shared notes (cloud database, everyone) ---------- */
@@ -1013,6 +1054,8 @@ function publishKeyNote(q, nick, text, rawDraft){
 }
 function bindShared(q){
   var bankName = BANK;
+  renderExpl(q);
+  loadExpl(bankName).then(function(){ if(stillOn(q,bankName)) renderExpl(q); });
   /* snapshot first: render whatever we already have (snapshot original
      and/or cached colleague edits) immediately */
   renderSharedList(q);
