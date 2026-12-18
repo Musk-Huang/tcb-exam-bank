@@ -226,7 +226,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/18第14版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/19版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -1273,10 +1273,21 @@ function answerQ(choice){
   if(sess.mode==="practice" || sess.mode==="random"){
     B().stats[sess.mode].answered++; if(right) B().stats[sess.mode].correct++;
   }
-  if(right){ if(sess.mode==="wrong") delete B().wrong[q.num]; }
-  else B().wrong[q.num]=(B().wrong[q.num]||0)+1;
+  /* wrong-book practice: correct -> let the user choose to remove or
+     keep it for more review; wrong -> stays in the book, no popup */
+  var askKeep = right && sess.mode==="wrong" && !!B().wrong[q.num];
+  if(!right) B().wrong[q.num]=(B().wrong[q.num]||0)+1;
   save(); persistPractice(); persistRandom();
   renderQ();
+  if(askKeep){
+    modal('<h3>答對了 ✓</h3><p>第 '+q.num+' 題要移出錯題本，還是繼續留著複習？</p>'+
+      '<div class="navrow"><button class="btn" id="wrong-keep" type="button">繼續留著</button>'+
+      '<button class="btn primary" id="wrong-remove" type="button">移出錯題本</button></div>');
+    $("wrong-keep").addEventListener("click", closeModal);
+    $("wrong-remove").addEventListener("click", function(){
+      delete B().wrong[q.num]; save(); closeModal(); renderQ();
+    });
+  }
 }
 /* reading self-test: ✓/✗ feedback, wrong picks join the wrong book,
    re-picking updates it by the last choice (bug6) */
