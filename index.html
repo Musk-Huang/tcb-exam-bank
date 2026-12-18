@@ -226,7 +226,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/19第9版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/19第10版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -624,8 +624,8 @@ function startSession(mode, list, startIdx, savedAnswers, fromRoute){
 function curQ(){ return QUESTIONS[sess.list[sess.idx]]; }
 
 function noteHtml(q){
-  /* 重點整理 stays visible; the personal note folds away */
-  return sharedKeyHtml(q)+explanationHtml(q)+
+  /* 解析 first; 重點整理 folds away below, closed by default */
+  return explanationHtml(q)+sharedKeyHtml(q)+
     '<details class="notes-fold"><summary>我的筆記'+
     (B().notes[q.num]?'（已有我的筆記）':'')+' · 點開寫</summary>'+
     '<div class="notebox"><label for="note">我的筆記（只存在這台裝置）</label>'+
@@ -672,7 +672,7 @@ function renderExpl(q){
   var box=$("expl-box"); if(!box) return;
   var m=(window.EXPL_SNAPSHOT||{})[BANK];
   var x=m ? (m[q.num]||m[String(q.num)]) : null;
-  if(!x){ box.innerHTML='<div class="expl-item"><div class="who"><b>解析</b></div><p>此題解析待補（人工重點保護題或尚未併入），先看上方重點整理。</p></div>'; return; }
+  if(!x){ box.innerHTML='<div class="expl-item"><div class="who"><b>解析</b></div><p>此題解析待補（人工重點保護題或尚未併入），展開下方重點整理。</p></div>'; return; }
   var pending = x.s==="needs_confirmation" || x.c;
   var html='<div class="expl-item"><div class="who"><b>解析</b>'+
     (pending?'<span class="expl-tag">待確認</span>':'')+'</div>'+
@@ -896,8 +896,9 @@ function cleanKeyText(text){
 function sharedKeyHtml(q){
   var initial = (snapshotNote(q) || sharedCache[BANK]) ? ""
     : '<div class="shared-empty">載入重點整理中…</div>';
-  return '<div class="sharedbox" style="border-top:none;padding-top:4px;margin-top:10px">'+
-    '<div id="key-list">'+initial+'</div></div>';
+  return '<details class="notes-fold key-fold"><summary>重點整理 · 點開看</summary>'+
+    '<div class="sharedbox" style="border-top:none;padding-top:4px;margin-top:6px">'+
+    '<div id="key-list">'+initial+'</div></div></details>';
 }
 /* Key notes （重點整理） render itemized: strip the redundant 【重點】
    prefix, break numbered points / sentences into list items, and put
