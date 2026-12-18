@@ -226,7 +226,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/19第8版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/19第9版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -657,7 +657,7 @@ function loadExpl(bankName){
   if(!bk) return Promise.resolve(null);
   explPromise[bankName]=new Promise(function(resolve){
     var script=document.createElement("script");
-    script.src="explanations-"+bk.id+".js?v=20261219-8";
+    script.src="explanations-"+bk.id+".js?v=20261219-9";
     script.onload=function(){ resolve((window.EXPL_SNAPSHOT||{})[bankName]||null); };
     script.onerror=function(){ explPromise[bankName]=null; resolve(null); };
     document.head.appendChild(script);
@@ -707,7 +707,7 @@ function loadSnapshot(bankName){
   if(!bk) return Promise.resolve(null);
   snapPromise[bankName] = new Promise(function(resolve){
     var script = document.createElement("script");
-    script.src = "keynotes-"+bk.id+".js?v=20261219-8";
+    script.src = "keynotes-"+bk.id+".js?v=20261219-9";
     script.onload = function(){
       resolve((window.KEY_SNAPSHOT||{})[bankName] || null); };
     script.onerror = function(){ snapPromise[bankName]=null; resolve(null); };
