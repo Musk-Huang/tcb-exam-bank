@@ -230,7 +230,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/19第18版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/20版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -669,12 +669,16 @@ function loadExpl(bankName){
   return explPromise[bankName];
 }
 function cleanExpl(t){ return String(t||"").replace(/^#{1,3}\s*/gm,"").replace(/correct_reason/g,"正解理由").replace(/memory_hint/g,"記憶提示").replace(/source\s*[:：]\s*keynote/gi,"依據：重點筆記").replace(/\bsource\s*[:：]/gi,"依據："); }
-/* 解析排版：每個「選項N：」各起一段（資料不改，渲染層處理） */
+/* 解析排版：每個選項各起一段（資料不改，渲染層處理）
+   涵蓋「選項N：」「錯誤選項：2.ABD…；3.ACD…」組合型、「(1)…。(3)…」「1不是…。3不是…」 */
 function fmtExpl(t){
   var s=cleanExpl(t).replace(/\r\n?/g,"\n");
-  s=s.replace(/([。；;])\s*(?=選項[1-4]\s*[：:.、])/g,"$1\n")
+  s=s.replace(/([。；;])[ \t]*(?=選項[1-4]\s*[：:.、錯])/g,"$1\n")
+     .replace(/([。；;])[ \t]*(?=[1-4]\s*[.、])/g,"$1\n")
+     .replace(/([。；;])[ \t]*(?=[（(][1-4][）)])/g,"$1\n")
+     .replace(/([。；;])[ \t]*(?=[1-4]不是)/g,"$1\n")
      .replace(/([^\n])\s+(?=選項[1-4]\s*[：:.、])/g,"$1\n");
-  return s.split(/\n+/).map(function(line){ return line.trim(); })
+  return s.split(/\n+/).map(function(line){ return line.trim().replace(/^[-・]\s*/,""); })
     .filter(function(line){ return line; })
     .map(function(line){ return '<p class="expl-line">'+fmtKey(line)+'</p>'; }).join("");
 }
