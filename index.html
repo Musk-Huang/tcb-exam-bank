@@ -661,7 +661,7 @@ function loadExpl(bankName){
   if(!bk) return Promise.resolve(null);
   explPromise[bankName]=new Promise(function(resolve){
     var script=document.createElement("script");
-    script.src="explanations-"+bk.id+".js?v=20261220-5";
+    script.src="explanations-"+bk.id+".js?v=20261220-6";
     script.onload=function(){ resolve((window.EXPL_SNAPSHOT||{})[bankName]||null); };
     script.onerror=function(){ explPromise[bankName]=null; resolve(null); };
     document.head.appendChild(script);
@@ -773,7 +773,7 @@ function loadSnapshot(bankName){
   if(!bk) return Promise.resolve(null);
   snapPromise[bankName] = new Promise(function(resolve){
     var script = document.createElement("script");
-    script.src = "keynotes-"+bk.id+".js?v=20261220-5";
+    script.src = "keynotes-"+bk.id+".js?v=20261220-6";
     script.onload = function(){
       resolve((window.KEY_SNAPSHOT||{})[bankName] || null); };
     script.onerror = function(){ snapPromise[bankName]=null; resolve(null); };
