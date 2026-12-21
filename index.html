@@ -227,6 +227,16 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .search{width:100%;min-height:3rem;border:1.5px solid var(--line);border-radius:14px;background:var(--card);
   color:var(--ink);padding:0 16px;font:inherit;margin-bottom:12px;box-shadow:var(--shadow)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* 12/21第7版：試用版只剩告知畫面 */
+body{min-height:100dvh;display:grid;place-items:center;padding:16px}
+.wrap{width:100%;max-width:560px;padding:0}
+#view-home>.hero,#continue-wrap,#view-home>.modes,#view-home>.suggest,#view-home>.foot,#view-session{display:none!important}
+.formal-notice{margin:0;padding:28px 24px;border-radius:20px;box-shadow:var(--shadow)}
+.formal-notice h2{font-size:1.35rem;margin-bottom:14px}
+.formal-notice p{font-size:1.05rem;line-height:1.75}
+.formal-notice .actions{margin-top:20px}
+.formal-notice a.btn{justify-content:center;min-height:3.25rem;font-size:1.05rem}
 </style>
 </head>
 <body>
@@ -235,7 +245,7 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/21第6版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/21第7版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -244,10 +254,9 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 
     <div class="formal-notice" id="formal-notice" role="note">
       <h2>正式版公布</h2>
-      <p>抱歉！系統資源有限，正式版第一批僅提供111襄理群組同事用，需先提供TCB帳號</p>
+      <p>抱歉*~*，目前使用者過多！系統資源有限，正式版第一批僅提供111襄理群組同事用，需先提供TCB帳號。待擴充後評估開放！</p>
       <div class="actions">
         <a class="btn primary" href="https://is.gd/hkmwMh">前往正式版</a>
-        <button class="btn" type="button" id="formal-notice-close">繼續使用試用版</button>
       </div>
     </div>
 
@@ -1628,7 +1637,6 @@ $("btn-back").addEventListener("click",function(){
 });
 
 /* ---------- export / reset ---------- */
-$("formal-notice-close").addEventListener("click",function(){$("formal-notice").classList.add("hidden")});
 $("btn-export").addEventListener("click",function(){
   var blob=new Blob([JSON.stringify({banks:["存匯題庫","授信題庫","外匯題庫","理財題庫","其他題庫"],exportedAt:new Date().toISOString(),data:S},null,2)],
     {type:"application/json"});
