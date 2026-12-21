@@ -56,6 +56,11 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
 .bank b{display:block;font-size:.98rem}
 .bank.sel{background:#f0c877;border-color:#f0c877;color:#12263f}
 
+.formal-notice{background:#fff7e6;border:1.5px solid #e0aa4e;border-radius:16px;padding:16px;margin-top:14px;color:#4a3505}
+.formal-notice h2{font-size:1.05rem;margin:0 0 8px}
+.formal-notice p{margin:0;line-height:1.6;font-size:.95rem}
+.formal-notice .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.formal-notice a.btn{text-decoration:none;display:inline-flex;align-items:center}
 /* mode cards */
 .modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 .mode{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:18px;
@@ -230,11 +235,20 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/21第4版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/21第6版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
       <div class="bar"><i id="read-bar" style="width:0%"></i></div>
+    </div>
+
+    <div class="formal-notice" id="formal-notice" role="note">
+      <h2>正式版公布</h2>
+      <p>抱歉！系統資源有限，正式版第一批僅提供111襄理群組同事用，需先提供TCB帳號</p>
+      <div class="actions">
+        <a class="btn primary" href="https://is.gd/hkmwMh">前往正式版</a>
+        <button class="btn" type="button" id="formal-notice-close">繼續使用試用版</button>
+      </div>
     </div>
 
     <div id="continue-wrap"></div>
@@ -661,7 +675,7 @@ function loadExpl(bankName){
   if(!bk) return Promise.resolve(null);
   explPromise[bankName]=new Promise(function(resolve){
     var script=document.createElement("script");
-    script.src="explanations-"+bk.id+".js?v=20261221-4";
+    script.src="explanations-"+bk.id+".js?v=20261221-6";
     script.onload=function(){ resolve((window.EXPL_SNAPSHOT||{})[bankName]||null); };
     script.onerror=function(){ explPromise[bankName]=null; resolve(null); };
     document.head.appendChild(script);
@@ -773,7 +787,7 @@ function loadSnapshot(bankName){
   if(!bk) return Promise.resolve(null);
   snapPromise[bankName] = new Promise(function(resolve){
     var script = document.createElement("script");
-    script.src = "keynotes-"+bk.id+".js?v=20261221-4";
+    script.src = "keynotes-"+bk.id+".js?v=20261221-6";
     script.onload = function(){
       resolve((window.KEY_SNAPSHOT||{})[bankName] || null); };
     script.onerror = function(){ snapPromise[bankName]=null; resolve(null); };
@@ -1614,6 +1628,7 @@ $("btn-back").addEventListener("click",function(){
 });
 
 /* ---------- export / reset ---------- */
+$("formal-notice-close").addEventListener("click",function(){$("formal-notice").classList.add("hidden")});
 $("btn-export").addEventListener("click",function(){
   var blob=new Blob([JSON.stringify({banks:["存匯題庫","授信題庫","外匯題庫","理財題庫","其他題庫"],exportedAt:new Date().toISOString(),data:S},null,2)],
     {type:"application/json"});
