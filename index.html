@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:,">
 <title>TCB襄理考試題庫試用版</title>
+<script>if(new URLSearchParams(location.search).get("partner")==="1")document.documentElement.classList.add("partner-open");</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
@@ -228,10 +229,11 @@ button{font:inherit;cursor:pointer;min-height:2.75rem}
   color:var(--ink);padding:0 16px;font:inherit;margin-bottom:12px;box-shadow:var(--shadow)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
-/* 12/25第8版：試用版只剩告知畫面 */
-body{min-height:100dvh;display:grid;place-items:center;padding:16px}
-.wrap{width:100%;max-width:560px;padding:0}
-#view-home>.hero,#continue-wrap,#view-home>.modes,#view-home>.suggest,#view-home>.foot,#view-session{display:none!important}
+/* 12/25第9版：一般入口只剩告知畫面，夥伴連結 ?partner=1 開啟題庫 */
+html:not(.partner-open) body{min-height:100dvh;display:grid;place-items:center;padding:16px}
+html:not(.partner-open) .wrap{width:100%;max-width:560px;padding:0}
+html:not(.partner-open) #view-home>.hero,html:not(.partner-open) #continue-wrap,html:not(.partner-open) #view-home>.modes,html:not(.partner-open) #view-home>.suggest,html:not(.partner-open) #view-home>.foot,html:not(.partner-open) #view-session{display:none!important}
+html.partner-open #formal-notice{display:none!important}
 .formal-notice{margin:0;padding:28px 24px;border-radius:20px;box-shadow:var(--shadow)}
 .formal-notice h2{font-size:1.35rem;margin-bottom:14px}
 .formal-notice p{font-size:1.05rem;line-height:1.75}
@@ -245,7 +247,7 @@ body{min-height:100dvh;display:grid;place-items:center;padding:16px}
   <!-- HOME -->
   <section id="view-home">
     <div class="hero">
-      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/25第8版</span>
+      <span class="tag">試用版 · 五類題庫共 3,000 題 · 12/25第9版</span>
       <h1>TCB襄理考試題庫</h1>
       <div class="banks" id="banks" role="group" aria-label="選擇題庫"></div>
       <p id="hero-desc"></p>
@@ -683,7 +685,7 @@ function loadExpl(bankName){
   if(!bk) return Promise.resolve(null);
   explPromise[bankName]=new Promise(function(resolve){
     var script=document.createElement("script");
-    script.src="explanations-"+bk.id+".js?v=20261225-8";
+    script.src="explanations-"+bk.id+".js?v=20261225-9";
     script.onload=function(){ resolve((window.EXPL_SNAPSHOT||{})[bankName]||null); };
     script.onerror=function(){ explPromise[bankName]=null; resolve(null); };
     document.head.appendChild(script);
@@ -795,7 +797,7 @@ function loadSnapshot(bankName){
   if(!bk) return Promise.resolve(null);
   snapPromise[bankName] = new Promise(function(resolve){
     var script = document.createElement("script");
-    script.src = "keynotes-"+bk.id+".js?v=20261225-8";
+    script.src = "keynotes-"+bk.id+".js?v=20261225-9";
     script.onload = function(){
       resolve((window.KEY_SNAPSHOT||{})[bankName] || null); };
     script.onerror = function(){ snapPromise[bankName]=null; resolve(null); };
